@@ -12,6 +12,7 @@ import {
   CalendarDays,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
   CreditCard,
   FileText,
   GraduationCap,
@@ -73,6 +74,11 @@ const navigationByRole = {
         { label: "Classes & Sections", icon: School },
         { label: "Subjects", icon: BookOpen },
         {
+          label: "Teacher Class Assignments",
+          href: "/admin/teacher-assignments",
+          icon: ClipboardList,
+        },
+        {
           label: "Attendance",
           href: "/admin/attendance",
           icon: ClipboardCheck,
@@ -132,6 +138,11 @@ const navigationByRole = {
       items: [
         { label: "Classes & Sections", icon: School },
         { label: "Subjects", icon: BookOpen },
+        {
+          label: "Teacher Class Assignments",
+          href: "/admin/teacher-assignments",
+          icon: ClipboardList,
+        },
         {
           label: "Attendance",
           href: "/admin/attendance",
@@ -453,11 +464,13 @@ export default function AdminShell({ children }) {
           ? "Student Details"
           : pathname === "/admin/attendance"
             ? "Attendance"
-            : pathname.startsWith("/admin/teachers")
-              ? "Teacher Management"
-              : pathname.startsWith("/admin/users")
-                ? "User Management"
-                : "School Workspace";
+            : pathname.startsWith("/admin/teacher-assignments")
+              ? "Teacher Class Assignments"
+              : pathname.startsWith("/admin/teachers")
+                ? "Teacher Management"
+                : pathname.startsWith("/admin/users")
+                  ? "User Management"
+                  : "School Workspace";
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] text-slate-800">
