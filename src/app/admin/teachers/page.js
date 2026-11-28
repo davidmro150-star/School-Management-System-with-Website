@@ -13,7 +13,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
-  Mail,
   Phone,
   BriefcaseBusiness,
   CalendarDays,
@@ -21,6 +20,9 @@ import {
   X,
   AlertCircle,
   UserRound,
+  Pencil,
+  Archive,
+  CheckCircle2,
 } from "lucide-react";
 
 const PAGE_SIZE = 20;
@@ -33,6 +35,10 @@ const STATUS_OPTIONS = [
   { value: "resigned", label: "Resigned" },
   { value: "terminated", label: "Terminated" },
 ];
+
+const EMPLOYMENT_STATUS_OPTIONS = STATUS_OPTIONS.filter(
+  (option) => option.value !== "all"
+);
 
 const STATUS_STYLES = {
   active: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
@@ -119,9 +125,7 @@ function EmptyState({ hasFilters, onReset }) {
       </div>
 
       <h3 className="mt-5 text-base font-semibold text-slate-800">
-        {hasFilters
-          ? "No teachers found"
-          : "No teachers added yet"}
+        {hasFilters ? "No teachers found" : "No teachers added yet"}
       </h3>
 
       <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
@@ -169,15 +173,11 @@ function StatCard({ icon: Icon, label, value, description }) {
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-500">
-            {label}
-          </p>
+          <p className="text-sm font-medium text-slate-500">{label}</p>
           <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
             {value}
           </p>
-          <p className="mt-1 text-xs text-slate-400">
-            {description}
-          </p>
+          <p className="mt-1 text-xs text-slate-400">{description}</p>
         </div>
 
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
@@ -188,8 +188,27 @@ function StatCard({ icon: Icon, label, value, description }) {
   );
 }
 
+function ActionButton({
+  href,
+  title,
+  children,
+  className = "",
+}) {
+  return (
+    <Link
+      href={href}
+      title={title}
+      aria-label={title}
+      className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 ${className}`}
+    >
+      {children}
+    </Link>
+  );
+}
+
 export default function TeachersPage() {
   const [teachers, setTeachers] = useState([]);
+
   const [pagination, setPagination] = useState({
     page: 1,
     limit: PAGE_SIZE,
@@ -204,8 +223,10 @@ export default function TeachersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
-
   const [page, setPage] = useState(1);
+
+  const [actionBusyId, setActionBusyId] = useState("");
+  const [actionFeedback, setActionFeedback] = useState(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -291,6 +312,7 @@ export default function TeachersPage() {
   );
 
   const hasFilters = Boolean(search || status !== "all");
+  const totalPages = pagination.totalPages || 0;
 
   function clearFilters() {
     setSearchInput("");
@@ -299,7 +321,7 @@ export default function TeachersPage() {
     setPage(1);
   }
 
-  function changeStatus(value) {
+  function changeStatusFilter(value) {
     setStatus(value);
     setPage(1);
   }
@@ -308,12 +330,173 @@ export default function TeachersPage() {
     setRefreshKey((current) => current + 1);
   }
 
-  const totalPages = pagination.totalPages || 0;
+  async function updateTeacherStatus(teacher, newStatus) {
+    if (!newStatus || newStatus === teacher.employmentStatus) {
+      return;
+    }
+
+    const blocksLogin = ["inactive", "resigned", "terminated"].includes(
+      newStatus
+    );
+
+    const confirmationMessage = blocksLogin
+      ? `Change ${teacher.name}'s employment status to "${formatStatus(
+          newStatus
+        )}"?\n\nThis will block the teacher from logging in.`
+      : `Change ${teacher.name}'s employment status to "${formatStatus(
+          newStatus
+        )}"?\n\nThe teacher will be allowed to log in.`;
+
+    if (!window.confirm(confirmationMessage)) {
+      return;
+    }
+
+    setActionBusyId(teacher.id);
+    setActionFeedback(null);
+
+    try {
+      const response = await fetch(
+        `/api/teachers/${encodeURIComponent(teacher.id)}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            status: newStatus,
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to update teacher status."
+        );
+      }
+
+      setActionFeedback({
+        type: "success",
+        message: `${teacher.name}'s status was changed to ${formatStatus(
+          newStatus
+        )}.`,
+      });
+
+      refreshTeachers();
+    } catch (err) {
+      setActionFeedback({
+        type: "error",
+        message: err.message || "Unable to update teacher status.",
+      });
+    } finally {
+      setActionBusyId("");
+    }
+  }
+
+  async function archiveTeacher(teacher) {
+    const confirmed = window.confirm(
+      `Archive ${teacher.name} (Employee ID: ${teacher.employeeId})?\n\n` +
+        "The teacher will no longer be able to log in. " +
+        "Their academic and employment history will be preserved.\n\n" +
+        "This action removes the teacher from the active directory."
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setActionBusyId(teacher.id);
+    setActionFeedback(null);
+
+    try {
+      const response = await fetch(
+        `/api/teachers/${encodeURIComponent(teacher.id)}/archive`,
+        {
+          method: "PATCH",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to archive teacher."
+        );
+      }
+
+      setActionFeedback({
+        type: "success",
+        message: `${teacher.name} was archived successfully. Their history has been preserved.`,
+      });
+
+      refreshTeachers();
+    } catch (err) {
+      setActionFeedback({
+        type: "error",
+        message: err.message || "Unable to archive teacher.",
+      });
+    } finally {
+      setActionBusyId("");
+    }
+  }
+
+  function TeacherActions({ teacher }) {
+    const busy = actionBusyId === teacher.id;
+
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <ActionButton
+          href={`/admin/teachers/${encodeURIComponent(teacher.id)}`}
+          title="View teacher profile"
+        >
+          <Eye size={16} />
+        </ActionButton>
+
+        <ActionButton
+          href={`/admin/teachers/${encodeURIComponent(teacher.id)}/edit`}
+          title="Edit teacher profile"
+        >
+          <Pencil size={15} />
+        </ActionButton>
+
+        <select
+          aria-label={`Change employment status for ${teacher.name}`}
+          value={teacher.employmentStatus || "active"}
+          disabled={busy}
+          onChange={(event) =>
+            updateTeacherStatus(teacher, event.target.value)
+          }
+          className="h-9 min-w-32 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:cursor-wait disabled:opacity-50"
+        >
+          {EMPLOYMENT_STATUS_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          title="Archive teacher"
+          aria-label={`Archive ${teacher.name}`}
+          disabled={busy}
+          onClick={() => archiveTeacher(teacher)}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-600 transition hover:bg-rose-50 disabled:cursor-wait disabled:opacity-50"
+        >
+          {busy ? (
+            <RefreshCw size={15} className="animate-spin" />
+          ) : (
+            <Archive size={15} />
+          )}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-full bg-slate-50/70">
       <div className="mx-auto max-w-[1500px] space-y-6 p-4 sm:p-6 lg:p-8">
-
         {/* Page heading */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -358,6 +541,37 @@ export default function TeachersPage() {
           </div>
         </div>
 
+        {/* Action feedback */}
+        {actionFeedback && (
+          <div
+            role="alert"
+            className={`flex items-start gap-3 rounded-xl border p-4 ${
+              actionFeedback.type === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
+            }`}
+          >
+            {actionFeedback.type === "success" ? (
+              <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
+            ) : (
+              <AlertCircle size={19} className="mt-0.5 shrink-0" />
+            )}
+
+            <p className="flex-1 text-sm font-medium">
+              {actionFeedback.message}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setActionFeedback(null)}
+              aria-label="Dismiss message"
+              className="rounded-md p-1 opacity-70 transition hover:bg-black/5 hover:opacity-100"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
         {/* Summary cards */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <StatCard
@@ -384,7 +598,6 @@ export default function TeachersPage() {
 
         {/* Directory */}
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-
           {/* Directory header */}
           <div className="border-b border-slate-200 px-5 py-5 sm:px-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -437,7 +650,7 @@ export default function TeachersPage() {
                   <select
                     value={status}
                     onChange={(event) =>
-                      changeStatus(event.target.value)
+                      changeStatusFilter(event.target.value)
                     }
                     className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-sm font-medium text-slate-700 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-50"
                   >
@@ -478,7 +691,7 @@ export default function TeachersPage() {
                     {formatStatus(status)}
                     <button
                       type="button"
-                      onClick={() => changeStatus("all")}
+                      onClick={() => changeStatusFilter("all")}
                       aria-label="Remove status filter"
                     >
                       <X size={13} />
@@ -537,11 +750,12 @@ export default function TeachersPage() {
             />
           )}
 
-          {/* Desktop table */}
+          {/* Teacher records */}
           {!loading && !error && teachers.length > 0 && (
             <>
+              {/* Desktop table */}
               <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[950px] text-left">
+                <table className="w-full min-w-[1150px] text-left">
                   <thead className="bg-slate-50">
                     <tr className="border-b border-slate-200">
                       <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -562,8 +776,8 @@ export default function TeachersPage() {
                       <th className="px-5 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
                         Status
                       </th>
-                      <th className="px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">
-                        Action
+                      <th className="px-5 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Actions
                       </th>
                     </tr>
                   </thead>
@@ -622,14 +836,8 @@ export default function TeachersPage() {
                           />
                         </td>
 
-                        <td className="px-5 py-4 text-right">
-                          <Link
-                            href={`/admin/teachers/${teacher.id}`}
-                            title="View teacher profile"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                          >
-                            <Eye size={16} />
-                          </Link>
+                        <td className="px-5 py-4">
+                          <TeacherActions teacher={teacher} />
                         </td>
                       </tr>
                     ))}
@@ -648,11 +856,9 @@ export default function TeachersPage() {
                       <TeacherAvatar name={teacher.name} />
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="break-words text-sm font-bold text-slate-900">
-                            {teacher.name}
-                          </h3>
-                        </div>
+                        <h3 className="break-words text-sm font-bold text-slate-900">
+                          {teacher.name}
+                        </h3>
 
                         <p className="mt-1 break-all text-xs text-slate-500">
                           {teacher.email}
@@ -706,14 +912,12 @@ export default function TeachersPage() {
                       </div>
                     </div>
 
-                    <div className="mt-4 border-t border-slate-100 pt-3">
-                      <Link
-                        href={`/admin/teachers/${teacher.id}`}
-                        className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                      >
-                        <Eye size={15} />
-                        View teacher profile
-                      </Link>
+                    <div className="mt-4 border-t border-slate-100 pt-4">
+                      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                        Manage teacher
+                      </p>
+
+                      <TeacherActions teacher={teacher} />
                     </div>
                   </div>
                 ))}
@@ -728,16 +932,16 @@ export default function TeachersPage() {
                 Showing{" "}
                 <span className="font-semibold text-slate-800">
                   {(page - 1) * PAGE_SIZE + 1}
-                </span>
-                {" "}to{" "}
+                </span>{" "}
+                to{" "}
                 <span className="font-semibold text-slate-800">
                   {Math.min(page * PAGE_SIZE, pagination.total)}
-                </span>
-                {" "}of{" "}
+                </span>{" "}
+                of{" "}
                 <span className="font-semibold text-slate-800">
                   {pagination.total}
-                </span>
-                {" "}teachers
+                </span>{" "}
+                teachers
               </p>
 
               <div className="flex items-center justify-between gap-3 sm:justify-end">
@@ -784,6 +988,7 @@ export default function TeachersPage() {
           <p className="text-xs leading-5 text-blue-800">
             Teacher records are managed by authorized school administrators.
             Teacher login accounts and employment profiles are linked securely.
+            Archived records preserve academic and employment history.
           </p>
         </div>
       </div>
