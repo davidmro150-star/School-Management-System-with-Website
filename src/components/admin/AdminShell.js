@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Users,
   UserPlus,
+  UserCog,
   Wallet,
   X,
 } from "lucide-react";
@@ -58,6 +59,11 @@ const navigationByRole = {
           label: "Teachers & Staff",
           href: "/admin/teachers",
           icon: GraduationCap,
+        },
+        {
+          label: "User Management",
+          href: "/admin/users",
+          icon: UserCog,
         },
       ],
     },
@@ -306,7 +312,11 @@ function Sidebar({ navigation, user, pathname, closeSidebar }) {
               <div className="space-y-1">
                 {group.items.map((item) => {
                   const Icon = item.icon;
-                  const active = item.href === pathname;
+
+                  const active =
+                    item.href === pathname ||
+                    (item.href &&
+                      pathname.startsWith(`${item.href}/`));
 
                   const className = `flex min-h-11 items-center gap-3 rounded-xl px-3 text-[13px] transition ${
                     active
@@ -439,11 +449,15 @@ export default function AdminShell({ children }) {
       ? "Dashboard"
       : pathname === "/admin/students"
         ? "Students"
-        : pathname === "/admin/attendance"
-          ? "Attendance"
-          : pathname === "/admin/teachers"
-            ? "Teacher Management"
-            : "School Workspace";
+        : pathname.startsWith("/admin/students/")
+          ? "Student Details"
+          : pathname === "/admin/attendance"
+            ? "Attendance"
+            : pathname.startsWith("/admin/teachers")
+              ? "Teacher Management"
+              : pathname.startsWith("/admin/users")
+                ? "User Management"
+                : "School Workspace";
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] text-slate-800">

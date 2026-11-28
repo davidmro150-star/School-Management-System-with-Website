@@ -50,6 +50,13 @@
       "when": 1795801969079,
       "tag": "0006_illegal_guardian",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795881117494,
+      "tag": "0007_panoramic_power_pack",
+      "breakpoints": true
     }
   ]
 }

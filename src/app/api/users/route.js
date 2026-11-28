@@ -21,7 +21,7 @@ const ALLOWED_ROLES = [
   "accountant",
 ];
 
-// GET: List and search user accounts.
+// GET: List and search non-archived user accounts.
 export async function GET(request) {
   try {
     const permission = await requirePermission(
@@ -53,7 +53,10 @@ export async function GET(request) {
     const role = searchParams.get("role") || "";
     const status = searchParams.get("status") || "";
 
-    const conditions = [];
+    // Archived accounts are always excluded from this directory.
+    const conditions = [
+      isNull(user.deletedAt),
+    ];
 
     if (search) {
       conditions.push(
@@ -76,10 +79,7 @@ export async function GET(request) {
       conditions.push(eq(user.banned, true));
     }
 
-    const whereClause = conditions.length
-      ? and(...conditions)
-      : undefined;
-
+    const whereClause = and(...conditions);
     const offset = (page - 1) * limit;
 
     const [users, countResult] = await Promise.all([
@@ -101,7 +101,9 @@ export async function GET(request) {
         .offset(offset),
 
       db
-        .select({ total: count() })
+        .select({
+          total: count(),
+        })
         .from(user)
         .where(whereClause),
     ]);
@@ -172,7 +174,6 @@ export async function POST(request) {
     const role =
       typeof body.role === "string" ? body.role.trim() : "";
 
-    // Validate name.
     if (name.length < 2 || name.length > 100) {
       return Response.json(
         {
@@ -183,7 +184,6 @@ export async function POST(request) {
       );
     }
 
-    // Validate email.
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!emailPattern.test(email) || email.length > 254) {
@@ -196,7 +196,6 @@ export async function POST(request) {
       );
     }
 
-    // Validate password.
     if (password.length < 12 || password.length > 128) {
       return Response.json(
         {
@@ -207,7 +206,6 @@ export async function POST(request) {
       );
     }
 
-    // Only the four permitted account roles can be created.
     if (!ALLOWED_ROLES.includes(role)) {
       return Response.json(
         {
@@ -218,9 +216,14 @@ export async function POST(request) {
       );
     }
 
-    // Check for an existing email address.
+    // Check all accounts, including archived accounts.
+    // The email column is unique, so an archived account's email
+    // cannot be reused unless that account is restored or changed.
     const [existingUser] = await db
-      .select({ id: user.id })
+      .select({
+        id: user.id,
+        deletedAt: user.deletedAt,
+      })
       .from(user)
       .where(eq(user.email, email))
       .limit(1);
@@ -229,15 +232,16 @@ export async function POST(request) {
       return Response.json(
         {
           success: false,
-          message: "An account with this email address already exists.",
+          message: existingUser.deletedAt
+            ? "This email belongs to an archived account. Restore that account or use another email address."
+            : "An account with this email address already exists.",
         },
         { status: 409 }
       );
     }
 
     // Create the account through Better Auth.
-    // Intentionally do not forward request headers or session credentials.
-    // This internal call is protected by the Super Admin permission check above.
+    // Do not forward request headers or session credentials.
     const result = await auth.api.createUser({
       body: {
         name,
@@ -275,6 +279,16 @@ export async function POST(request) {
       errorMessage.toLowerCase().includes("already") &&
       errorMessage.toLowerCase().includes("email")
     ) {
+      return Response.json(
+        {
+          success: false,
+          message: "An account with this email address already exists.",
+        },
+        { status: 409 }
+      );
+    }
+
+    if (error?.code === "23505") {
       return Response.json(
         {
           success: false,
