@@ -7,7 +7,7 @@ const statement = {
 
   dashboard: ["read"],
 
-  // User account management: Super Admin only.
+  // Super Admin only.
   userManagement: [
     "create",
     "read",
@@ -23,7 +23,18 @@ const statement = {
   guardians: ["create", "read", "update", "delete"],
   admissions: ["create", "read", "update", "approve", "reject"],
   staff: ["create", "read", "update", "delete"],
-  academics: ["create", "read", "update", "delete", "assign"],
+
+  // Academic management permissions.
+  // "manage" is used by subject and teacher assignment APIs.
+  academics: [
+    "create",
+    "read",
+    "update",
+    "delete",
+    "assign",
+    "manage",
+  ],
+
   attendance: ["mark", "read", "update", "correct", "export"],
   fees: ["create", "read", "update", "refund", "waive", "export"],
   examinations: ["create", "read", "update", "delete", "publish"],
@@ -48,14 +59,20 @@ export const rolePermissionMap = {
     ])
   ),
 
-  // 2. Principal: Full teacher/staff management.
+  // 2. Principal: School administration and academic management.
   principal: {
     dashboard: ["read"],
     students: ["create", "read", "update", "export"],
     guardians: ["read"],
     admissions: ["read", "approve", "reject"],
     staff: ["create", "read", "update", "delete"],
-    academics: ["create", "read", "update", "assign"],
+    academics: [
+      "create",
+      "read",
+      "update",
+      "assign",
+      "manage",
+    ],
     attendance: ["mark", "read", "correct", "export"],
     fees: ["read"],
     examinations: ["create", "read", "update", "publish"],

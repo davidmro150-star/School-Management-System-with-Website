@@ -8,6 +8,7 @@ import { useSession } from "@/lib/auth-client";
 import {
   Activity,
   BookOpen,
+  BookOpenCheck,
   Bus,
   CalendarDays,
   ChevronRight,
@@ -72,11 +73,20 @@ const navigationByRole = {
       title: "ACADEMICS",
       items: [
         { label: "Classes & Sections", icon: School },
-        { label: "Subjects", icon: BookOpen },
+        {
+          label: "Subjects",
+          href: "/admin/subjects",
+          icon: BookOpen,
+        },
         {
           label: "Teacher Class Assignments",
           href: "/admin/teacher-assignments",
           icon: ClipboardList,
+        },
+        {
+          label: "Teacher Subject Assignments",
+          href: "/admin/teacher-subject-assignments",
+          icon: BookOpenCheck,
         },
         {
           label: "Attendance",
@@ -137,11 +147,20 @@ const navigationByRole = {
       title: "ACADEMICS",
       items: [
         { label: "Classes & Sections", icon: School },
-        { label: "Subjects", icon: BookOpen },
+        {
+          label: "Subjects",
+          href: "/admin/subjects",
+          icon: BookOpen,
+        },
         {
           label: "Teacher Class Assignments",
           href: "/admin/teacher-assignments",
           icon: ClipboardList,
+        },
+        {
+          label: "Teacher Subject Assignments",
+          href: "/admin/teacher-subject-assignments",
+          icon: BookOpenCheck,
         },
         {
           label: "Attendance",
@@ -464,13 +483,19 @@ export default function AdminShell({ children }) {
           ? "Student Details"
           : pathname === "/admin/attendance"
             ? "Attendance"
-            : pathname.startsWith("/admin/teacher-assignments")
-              ? "Teacher Class Assignments"
-              : pathname.startsWith("/admin/teachers")
-                ? "Teacher Management"
-                : pathname.startsWith("/admin/users")
-                  ? "User Management"
-                  : "School Workspace";
+            : pathname === "/admin/subjects"
+              ? "Subject Management"
+              : pathname.startsWith("/admin/subjects/")
+                ? "Subject Management"
+                : pathname.startsWith("/admin/teacher-subject-assignments")
+                  ? "Teacher Subject Assignments"
+                  : pathname.startsWith("/admin/teacher-assignments")
+                    ? "Teacher Class Assignments"
+                    : pathname.startsWith("/admin/teachers")
+                      ? "Teacher Management"
+                      : pathname.startsWith("/admin/users")
+                        ? "User Management"
+                        : "School Workspace";
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] text-slate-800">
