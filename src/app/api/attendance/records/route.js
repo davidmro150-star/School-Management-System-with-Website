@@ -2,7 +2,6 @@
 import {
   and,
   eq,
-  inArray,
   isNull,
 } from "drizzle-orm";
 
@@ -33,7 +32,7 @@ const uuidPattern =
 
 export async function POST(request) {
   try {
-    // 1. Verify authentication.
+    // 1. Verify authentication and basic attendance access.
     const access = await requirePermission(
       request,
       "attendance",
@@ -53,7 +52,10 @@ export async function POST(request) {
       body = await request.json();
     } catch {
       return Response.json(
-        { success: false, message: "Invalid JSON request." },
+        {
+          success: false,
+          message: "Invalid JSON request.",
+        },
         { status: 400 }
       );
     }
@@ -68,14 +70,20 @@ export async function POST(request) {
 
     if (!uuidPattern.test(sessionId)) {
       return Response.json(
-        { success: false, message: "Invalid attendance session ID." },
+        {
+          success: false,
+          message: "Invalid attendance session ID.",
+        },
         { status: 400 }
       );
     }
 
     if (!["save", "submit"].includes(action)) {
       return Response.json(
-        { success: false, message: "Action must be save or submit." },
+        {
+          success: false,
+          message: "Action must be save or submit.",
+        },
         { status: 400 }
       );
     }
@@ -86,12 +94,15 @@ export async function POST(request) {
       records.length > 1000
     ) {
       return Response.json(
-        { success: false, message: "Provide between 1 and 1000 attendance records." },
+        {
+          success: false,
+          message: "Provide between 1 and 1000 attendance records.",
+        },
         { status: 400 }
       );
     }
 
-    // 3. Validate every attendance record.
+    // 3. Validate attendance records.
     const submittedStudentIds = new Set();
 
     for (const record of records) {
@@ -101,26 +112,38 @@ export async function POST(request) {
         !uuidPattern.test(record.studentId || "")
       ) {
         return Response.json(
-          { success: false, message: "Invalid student ID in attendance records." },
+          {
+            success: false,
+            message: "Invalid student ID in attendance records.",
+          },
           { status: 400 }
         );
       }
 
       if (!validStatuses.includes(record.status)) {
         return Response.json(
-          { success: false, message: "Invalid attendance status." },
+          {
+            success: false,
+            message: "Invalid attendance status.",
+          },
           { status: 400 }
         );
       }
 
-      if (submittedStudentIds.has(record.studentId)) {
+      // UUIDs are case-insensitive.
+      const normalizedStudentId = record.studentId.toLowerCase();
+
+      if (submittedStudentIds.has(normalizedStudentId)) {
         return Response.json(
-          { success: false, message: "Duplicate student in attendance records." },
+          {
+            success: false,
+            message: "Duplicate student in attendance records.",
+          },
           { status: 400 }
         );
       }
 
-      submittedStudentIds.add(record.studentId);
+      submittedStudentIds.add(normalizedStudentId);
 
       if (
         record.remarks !== undefined &&
@@ -131,15 +154,18 @@ export async function POST(request) {
         )
       ) {
         return Response.json(
-          { success: false, message: "Remarks cannot exceed 500 characters." },
+          {
+            success: false,
+            message: "Remarks cannot exceed 500 characters.",
+          },
           { status: 400 }
         );
       }
     }
 
-    // 4. Start a database transaction.
+    // 4. Save attendance inside a database transaction.
     const result = await db.transaction(async (tx) => {
-      // Lock the session while attendance is being updated.
+      // Lock the session to prevent simultaneous updates.
       const [session] = await tx
         .select()
         .from(attendanceSessions)
@@ -147,16 +173,19 @@ export async function POST(request) {
         .for("update");
 
       if (!session) {
-        return {
-          error: "SESSION_NOT_FOUND",
-        };
+        return { error: "SESSION_NOT_FOUND" };
       }
 
-      // 5. Check role-specific permission.
-    const requiredAction =
-    user.role === "principal" || session.status === "submitted"
-    ? "correct"
-    : "mark";
+      // 5. Check the required permission.
+      const isAdministrator = [
+        "superAdmin",
+        "principal",
+      ].includes(user.role);
+
+      const requiredAction =
+        isAdministrator || session.status === "submitted"
+          ? "correct"
+          : "mark";
 
       const permission = await requirePermission(
         request,
@@ -171,7 +200,7 @@ export async function POST(request) {
         };
       }
 
-      // 6. Teachers must still be assigned to this section.
+      // 6. Teachers must be assigned to this section.
       if (user.role === "teacher") {
         const assigned = await hasTeacherAssignment(
           user.id,
@@ -180,15 +209,15 @@ export async function POST(request) {
         );
 
         if (!assigned) {
-          return {
-            error: "NOT_ASSIGNED",
-          };
+          return { error: "NOT_ASSIGNED" };
         }
       }
 
-      // 7. Verify that the section is active.
+      // 7. Verify that the class section is active.
       const [section] = await tx
-        .select({ id: classSections.id })
+        .select({
+          id: classSections.id,
+        })
         .from(classSections)
         .where(
           and(
@@ -199,12 +228,10 @@ export async function POST(request) {
         .limit(1);
 
       if (!section) {
-        return {
-          error: "SECTION_INACTIVE",
-        };
+        return { error: "SECTION_INACTIVE" };
       }
 
-      // 8. Only actively enrolled students can receive attendance.
+      // 8. Get actively enrolled students.
       const enrolledStudents = await tx
         .select({
           studentId: students.id,
@@ -231,20 +258,19 @@ export async function POST(request) {
         );
 
       const enrolledIds = new Set(
-        enrolledStudents.map((student) => student.studentId)
+        enrolledStudents.map((student) =>
+          student.studentId.toLowerCase()
+        )
       );
 
+      // 9. Ensure every submitted student belongs to this section.
       for (const record of records) {
-        if (!enrolledIds.has(record.studentId)) {
-          return {
-            error: "INVALID_ENROLLMENT",
-          };
+        if (!enrolledIds.has(record.studentId.toLowerCase())) {
+          return { error: "INVALID_ENROLLMENT" };
         }
       }
 
-      // 9. Save or update attendance records.
-     
-      // 9. Check submission completeness BEFORE writing records.
+      // 10. Check completeness before submitting.
       if (action === "submit") {
         const existingRecords = await tx
           .select({
@@ -256,12 +282,17 @@ export async function POST(request) {
           );
 
         const recordedIds = new Set([
-          ...existingRecords.map((record) => record.studentId),
-          ...records.map((record) => record.studentId),
+          ...existingRecords.map((record) =>
+            record.studentId.toLowerCase()
+          ),
+          ...records.map((record) =>
+            record.studentId.toLowerCase()
+          ),
         ]);
 
         const missingStudents = enrolledStudents.filter(
-          (student) => !recordedIds.has(student.studentId)
+          (student) =>
+            !recordedIds.has(student.studentId.toLowerCase())
         );
 
         if (missingStudents.length > 0) {
@@ -272,7 +303,7 @@ export async function POST(request) {
         }
       }
 
-      // 10. Save or update attendance records.
+      // 11. Insert or update attendance records.
       for (const record of records) {
         await tx
           .insert(attendanceRecords)
@@ -295,35 +326,7 @@ export async function POST(request) {
           });
       }
 
-
-      // 10. Submit only when every enrolled student has attendance.
-      if (action === "submit") {
-        const existingRecords = await tx
-          .select({
-            studentId: attendanceRecords.studentId,
-          })
-          .from(attendanceRecords)
-          .where(
-            eq(attendanceRecords.sessionId, session.id)
-          );
-
-        const recordedIds = new Set(
-          existingRecords.map((record) => record.studentId)
-        );
-
-        const missingStudents = enrolledStudents.filter(
-          (student) => !recordedIds.has(student.studentId)
-        );
-
-        if (missingStudents.length > 0) {
-          return {
-            error: "ATTENDANCE_INCOMPLETE",
-            missingCount: missingStudents.length,
-          };
-        }
-      }
-
-      // 11. Update the session status.
+      // 12. Update attendance session status.
       const updateValues = {
         updatedAt: new Date(),
       };
@@ -346,10 +349,13 @@ export async function POST(request) {
       };
     });
 
-    // 12. Handle transaction results.
+    // 13. Handle transaction errors.
     if (result.error === "SESSION_NOT_FOUND") {
       return Response.json(
-        { success: false, message: "Attendance session not found." },
+        {
+          success: false,
+          message: "Attendance session not found.",
+        },
         { status: 404 }
       );
     }
@@ -360,21 +366,30 @@ export async function POST(request) {
 
     if (result.error === "NOT_ASSIGNED") {
       return Response.json(
-        { success: false, message: "You are not assigned to this class section." },
+        {
+          success: false,
+          message: "You are not assigned to this class section.",
+        },
         { status: 403 }
       );
     }
 
     if (result.error === "SECTION_INACTIVE") {
       return Response.json(
-        { success: false, message: "This class section is inactive." },
+        {
+          success: false,
+          message: "This class section is inactive.",
+        },
         { status: 400 }
       );
     }
 
     if (result.error === "INVALID_ENROLLMENT") {
       return Response.json(
-        { success: false, message: "One or more students are not actively enrolled in this class." },
+        {
+          success: false,
+          message: "One or more students are not actively enrolled in this class.",
+        },
         { status: 400 }
       );
     }
@@ -390,6 +405,7 @@ export async function POST(request) {
       );
     }
 
+    // 14. Return success response.
     return Response.json({
       success: true,
       message:

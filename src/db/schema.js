@@ -12,7 +12,39 @@ import {
   integer,
   jsonb,
   date,
+  numeric,
 } from "drizzle-orm/pg-core";
+
+// =====================================================
+// EXAMINATION ENUMS
+// =====================================================
+
+export const examinationStatusEnum = pgEnum(
+  "examination_status",
+  [
+    "draft",
+    "scheduled",
+    "ongoing",
+    "completed",
+    "published",
+    "archived",
+  ]
+);
+
+export const examMarksStatusEnum = pgEnum(
+  "exam_marks_status",
+  ["draft", "submitted", "approved"]
+);
+
+export const examScheduleStatusEnum = pgEnum(
+  "exam_schedule_status",
+  ["scheduled", "completed", "cancelled"]
+);
+
+export const examResultStatusEnum = pgEnum(
+  "exam_result_status",
+  ["pass", "fail", "incomplete"]
+);
 
 // =====================================================
 // ENUMS
@@ -68,6 +100,7 @@ export const attendanceSessionStatusEnum = pgEnum(
   "attendance_session_status",
   ["draft", "submitted"]
 );
+
 // =====================================================
 // 1. WEBSITE PAGES
 // =====================================================
@@ -667,7 +700,7 @@ export const students = pgTable(
 
     dateOfBirth: date("date_of_birth"),
 
-        gender: varchar("gender", { length: 20 }),
+    gender: varchar("gender", { length: 20 }),
 
     bloodGroup: varchar("blood_group", { length: 5 }),
 
@@ -919,7 +952,6 @@ export const studentEmergencyContacts = pgTable(
   })
 );
 
-
 // =====================================================
 // 14. ATTENDANCE SESSIONS
 // =====================================================
@@ -1042,8 +1074,6 @@ export const attendanceRecords = pgTable(
   })
 );
 
-
- 
 // =====================================================
 // 16. TEACHER CLASS ASSIGNMENTS
 // =====================================================
@@ -1110,7 +1140,6 @@ export const teacherAssignments = pgTable(
     ).on(table.academicYear),
   })
 );
-
 
 // =====================================================
 // 17. TEACHER PROFILES
@@ -1214,7 +1243,6 @@ export const teacherProfiles = pgTable(
   })
 );
 
-
 // =====================================================
 // 18. SCHOOL SUBJECTS
 // =====================================================
@@ -1262,7 +1290,6 @@ export const subjects = pgTable(
     ).on(table.isActive),
   })
 );
-
 
 // =====================================================
 // 19. TEACHER SUBJECT ASSIGNMENTS
@@ -1345,4 +1372,669 @@ export const teacherSubjectAssignments = pgTable(
   })
 );
 
+// =====================================================
+// 20. CLASS PERIODS
+// =====================================================
 
+export const classPeriods = pgTable(
+  "class_periods",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    name: varchar("name", { length: 100 }).notNull(),
+
+    startTime: varchar("start_time", {
+      length: 10,
+    }).notNull(),
+
+    endTime: varchar("end_time", {
+      length: 10,
+    }).notNull(),
+
+    // class or break
+    periodType: varchar("period_type", {
+      length: 20,
+    })
+      .notNull()
+      .default("class"),
+
+    sortOrder: integer("sort_order").notNull().default(1),
+
+    isActive: boolean("is_active").notNull().default(true),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    orderIndex: index("class_periods_order_idx").on(
+      table.sortOrder
+    ),
+
+    activeIndex: index("class_periods_active_idx").on(
+      table.isActive
+    ),
+  })
+);
+
+// =====================================================
+// 21. CLASS ROUTINE ENTRIES
+// =====================================================
+
+export const classRoutineEntries = pgTable(
+  "class_routine_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    classSectionId: uuid("class_section_id")
+      .notNull()
+      .references(() => classSections.id, {
+        onDelete: "restrict",
+      }),
+
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => classPeriods.id, {
+        onDelete: "restrict",
+      }),
+
+    teacherSubjectAssignmentId: uuid(
+      "teacher_subject_assignment_id"
+    )
+      .notNull()
+      .references(() => teacherSubjectAssignments.id, {
+        onDelete: "restrict",
+      }),
+
+    dayOfWeek: varchar("day_of_week", {
+      length: 20,
+    }).notNull(),
+
+    academicYear: varchar("academic_year", {
+      length: 20,
+    }).notNull(),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    sectionDayPeriodUnique: uniqueIndex(
+      "class_routine_section_day_period_unique"
+    ).on(
+      table.classSectionId,
+      table.dayOfWeek,
+      table.periodId,
+      table.academicYear
+    ),
+
+    sectionIndex: index(
+      "class_routine_section_idx"
+    ).on(table.classSectionId),
+
+    assignmentIndex: index(
+      "class_routine_assignment_idx"
+    ).on(table.teacherSubjectAssignmentId),
+
+    dayIndex: index(
+      "class_routine_day_idx"
+    ).on(table.dayOfWeek),
+
+    yearIndex: index(
+      "class_routine_year_idx"
+    ).on(table.academicYear),
+  })
+);
+
+// =====================================================
+// 22. EXAMINATIONS
+// =====================================================
+
+export const examinations = pgTable(
+  "examinations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    name: varchar("name", { length: 180 }).notNull(),
+
+    examinationType: varchar("examination_type", {
+      length: 80,
+    }).notNull(),
+
+    academicYear: varchar("academic_year", {
+      length: 20,
+    }).notNull(),
+
+    description: text("description"),
+
+    startDate: date("start_date").notNull(),
+
+    endDate: date("end_date").notNull(),
+
+    status: examinationStatusEnum("status")
+      .notNull()
+      .default("draft"),
+
+    // Overall or component-wise passing rule.
+    passingRule: varchar("passing_rule", {
+      length: 30,
+    })
+      .notNull()
+      .default("overall"),
+
+    instructions: text("instructions"),
+
+    createdByUserId: varchar("created_by_user_id", {
+      length: 255,
+    }),
+
+    publishedAt: timestamp("published_at", {
+      withTimezone: true,
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    deletedAt: timestamp("deleted_at", {
+      withTimezone: true,
+    }),
+  },
+  (table) => ({
+    nameYearIndex: index(
+      "examinations_name_year_idx"
+    ).on(table.name, table.academicYear),
+
+    statusIndex: index(
+      "examinations_status_idx"
+    ).on(table.status),
+
+    yearIndex: index(
+      "examinations_year_idx"
+    ).on(table.academicYear),
+
+    dateIndex: index(
+      "examinations_start_date_idx"
+    ).on(table.startDate),
+  })
+);
+
+// =====================================================
+// 23. EXAMINATION CLASS SECTIONS
+// =====================================================
+
+export const examClassSections = pgTable(
+  "exam_class_sections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    examinationId: uuid("examination_id")
+      .notNull()
+      .references(() => examinations.id, {
+        onDelete: "restrict",
+      }),
+
+    classSectionId: uuid("class_section_id")
+      .notNull()
+      .references(() => classSections.id, {
+        onDelete: "restrict",
+      }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    examSectionUnique: uniqueIndex(
+      "exam_class_sections_exam_section_unique"
+    ).on(
+      table.examinationId,
+      table.classSectionId
+    ),
+
+    examinationIndex: index(
+      "exam_class_sections_examination_idx"
+    ).on(table.examinationId),
+
+    sectionIndex: index(
+      "exam_class_sections_section_idx"
+    ).on(table.classSectionId),
+  })
+);
+
+// =====================================================
+// 24. EXAMINATION SCHEDULES
+// =====================================================
+
+export const examSchedules = pgTable(
+  "exam_schedules",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    examClassSectionId: uuid("exam_class_section_id")
+      .notNull()
+      .references(() => examClassSections.id, {
+        onDelete: "restrict",
+      }),
+
+    subjectId: uuid("subject_id")
+      .notNull()
+      .references(() => subjects.id, {
+        onDelete: "restrict",
+      }),
+
+    teacherSubjectAssignmentId: uuid(
+      "teacher_subject_assignment_id"
+    ).references(() => teacherSubjectAssignments.id, {
+      onDelete: "restrict",
+    }),
+
+    examDate: date("exam_date").notNull(),
+
+    startTime: varchar("start_time", {
+      length: 10,
+    }).notNull(),
+
+    endTime: varchar("end_time", {
+      length: 10,
+    }).notNull(),
+
+    status: examScheduleStatusEnum("status")
+      .notNull()
+      .default("scheduled"),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    sectionSubjectUnique: uniqueIndex(
+      "exam_schedules_section_subject_unique"
+    ).on(
+      table.examClassSectionId,
+      table.subjectId
+    ),
+
+    sectionIndex: index(
+      "exam_schedules_section_idx"
+    ).on(table.examClassSectionId),
+
+    subjectIndex: index(
+      "exam_schedules_subject_idx"
+    ).on(table.subjectId),
+
+    dateIndex: index(
+      "exam_schedules_date_idx"
+    ).on(table.examDate),
+  })
+);
+
+// =====================================================
+// 25. EXAM MARK COMPONENTS
+// =====================================================
+
+export const examMarkComponents = pgTable(
+  "exam_mark_components",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    examScheduleId: uuid("exam_schedule_id")
+      .notNull()
+      .references(() => examSchedules.id, {
+        onDelete: "restrict",
+      }),
+
+    name: varchar("name", {
+      length: 100,
+    }).notNull(),
+
+    fullMarks: integer("full_marks").notNull(),
+
+    passMarks: integer("pass_marks").notNull(),
+
+    sortOrder: integer("sort_order").notNull().default(1),
+
+    isActive: boolean("is_active").notNull().default(true),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    scheduleIndex: index(
+      "exam_mark_components_schedule_idx"
+    ).on(table.examScheduleId),
+
+    scheduleNameUnique: uniqueIndex(
+      "exam_mark_components_schedule_name_unique"
+    ).on(table.examScheduleId, table.name),
+  })
+);
+
+// =====================================================
+// 26. EXAMINATION MARKS
+// =====================================================
+
+export const examMarks = pgTable(
+  "exam_marks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    examScheduleId: uuid("exam_schedule_id")
+      .notNull()
+      .references(() => examSchedules.id, {
+        onDelete: "restrict",
+      }),
+
+    studentEnrollmentId: uuid("student_enrollment_id")
+      .notNull()
+      .references(() => studentEnrollments.id, {
+        onDelete: "restrict",
+      }),
+
+    // Stores marks against each configured component ID.
+    // Example: { "component-id-1": 55, "component-id-2": 15 }
+    componentMarks: jsonb("component_marks")
+      .notNull()
+      .default({}),
+
+    totalMarks: integer("total_marks"),
+
+    status: examMarksStatusEnum("status")
+      .notNull()
+      .default("draft"),
+
+    remarks: text("remarks"),
+
+    enteredByUserId: varchar("entered_by_user_id", {
+      length: 255,
+    }),
+
+    submittedAt: timestamp("submitted_at", {
+      withTimezone: true,
+    }),
+
+    approvedByUserId: varchar("approved_by_user_id", {
+      length: 255,
+    }),
+
+    approvedAt: timestamp("approved_at", {
+      withTimezone: true,
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    scheduleStudentUnique: uniqueIndex(
+      "exam_marks_schedule_student_unique"
+    ).on(
+      table.examScheduleId,
+      table.studentEnrollmentId
+    ),
+
+    scheduleIndex: index(
+      "exam_marks_schedule_idx"
+    ).on(table.examScheduleId),
+
+    enrollmentIndex: index(
+      "exam_marks_enrollment_idx"
+    ).on(table.studentEnrollmentId),
+
+    statusIndex: index(
+      "exam_marks_status_idx"
+    ).on(table.status),
+  })
+);
+
+// =====================================================
+// 27. EXAMINATION GRADING SCALES
+// =====================================================
+
+export const examGradingScales = pgTable(
+  "exam_grading_scales",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    grade: varchar("grade", {
+      length: 10,
+    }).notNull(),
+
+    minimumPercentage: numeric("minimum_percentage", {
+      precision: 5,
+      scale: 2,
+    }).notNull(),
+
+    maximumPercentage: numeric("maximum_percentage", {
+      precision: 5,
+      scale: 2,
+    }).notNull(),
+
+    gradePoint: numeric("grade_point", {
+      precision: 4,
+      scale: 2,
+    }).notNull(),
+
+    remarks: varchar("remarks", {
+      length: 100,
+    }),
+
+    sortOrder: integer("sort_order").notNull().default(1),
+
+    isActive: boolean("is_active")
+      .notNull()
+      .default(true),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    gradeUnique: uniqueIndex(
+      "exam_grading_scales_grade_unique"
+    ).on(table.grade),
+
+    orderIndex: index(
+      "exam_grading_scales_order_idx"
+    ).on(table.sortOrder),
+
+    activeIndex: index(
+      "exam_grading_scales_active_idx"
+    ).on(table.isActive),
+  })
+);
+
+// =====================================================
+// 28. EXAMINATION RESULTS
+// =====================================================
+
+export const examResults = pgTable(
+  "exam_results",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    examClassSectionId: uuid("exam_class_section_id")
+      .notNull()
+      .references(() => examClassSections.id, {
+        onDelete: "restrict",
+      }),
+
+    studentEnrollmentId: uuid("student_enrollment_id")
+      .notNull()
+      .references(() => studentEnrollments.id, {
+        onDelete: "restrict",
+      }),
+
+    obtainedMarks: integer("obtained_marks")
+      .notNull()
+      .default(0),
+
+    totalMarks: integer("total_marks")
+      .notNull()
+      .default(0),
+
+    percentage: numeric("percentage", {
+      precision: 5,
+      scale: 2,
+    })
+      .notNull()
+      .default("0"),
+
+    grade: varchar("grade", {
+      length: 10,
+    }),
+
+    gradePoint: numeric("grade_point", {
+      precision: 4,
+      scale: 2,
+    })
+      .notNull()
+      .default("0"),
+
+    status: examResultStatusEnum("status")
+      .notNull()
+      .default("incomplete"),
+
+    // Subject-wise result snapshot.
+    subjectResults: jsonb("subject_results")
+      .notNull()
+      .default([]),
+
+    calculatedAt: timestamp("calculated_at", {
+      withTimezone: true,
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    examStudentUnique: uniqueIndex(
+      "exam_results_exam_student_unique"
+    ).on(
+      table.examClassSectionId,
+      table.studentEnrollmentId
+    ),
+
+    examIndex: index("exam_results_exam_idx").on(
+      table.examClassSectionId
+    ),
+
+    enrollmentIndex: index(
+      "exam_results_enrollment_idx"
+    ).on(table.studentEnrollmentId),
+
+    statusIndex: index("exam_results_status_idx").on(
+      table.status
+    ),
+  })
+);
+
+// =====================================================
+// 29. EXAMINATION CMS SETTINGS
+// =====================================================
+
+export const examSettings = pgTable(
+  "exam_settings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    key: varchar("key", {
+      length: 100,
+    })
+      .notNull()
+      .unique(),
+
+    value: jsonb("value").notNull(),
+
+    description: text("description"),
+
+    updatedByUserId: varchar("updated_by_user_id", {
+      length: 255,
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    keyIndex: index(
+      "exam_settings_key_idx"
+    ).on(table.key),
+  })
+);

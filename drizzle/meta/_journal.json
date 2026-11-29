@@ -57,6 +57,20 @@
       "when": 1795881117494,
       "tag": "0007_panoramic_power_pack",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795895546028,
+      "tag": "0008_nifty_peter_quill",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795963401666,
+      "tag": "0009_hard_ultragirl",
+      "breakpoints": true
     }
   ]
 }

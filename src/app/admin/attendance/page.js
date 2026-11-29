@@ -1,7 +1,14 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
 import {
   AlertCircle,
   ArrowLeft,
@@ -28,7 +35,17 @@ function getDhakaDate() {
 }
 
 function getCurrentAcademicYear() {
-  return String(new Date().getFullYear());
+  return getDhakaDate().slice(0, 4);
+}
+
+function isValidAcademicYear(value) {
+  if (!/^\d{4}$/.test(value)) {
+    return false;
+  }
+
+  const year = Number(value);
+
+  return year >= 2000 && year <= 2100;
 }
 
 const statusOptions = [
@@ -74,6 +91,7 @@ export default function AttendancePage() {
   const [academicYear, setAcademicYear] = useState(
     getCurrentAcademicYear
   );
+
   const [sessionDate, setSessionDate] = useState(getDhakaDate);
 
   const [classes, setClasses] = useState([]);
@@ -89,6 +107,10 @@ export default function AttendancePage() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  // Prevent older API responses from replacing newer selections.
+  const classesRequestId = useRef(0);
+  const registerRequestId = useRef(0);
 
   const selectedClass = useMemo(
     () => classes.find((item) => item.id === classId) || null,
@@ -134,9 +156,23 @@ export default function AttendancePage() {
 
   const markedCount = students.length - summary.unmarked;
 
+  // Load active classes and sections.
   const loadClasses = useCallback(async () => {
+    const requestId = ++classesRequestId.current;
+
     setLoadingClasses(true);
     setError("");
+
+    if (!isValidAcademicYear(academicYear)) {
+      setClasses([]);
+      setClassId("");
+      setSectionId("");
+      setStudents([]);
+      setAttendanceSession(null);
+      setError("Please enter a valid academic year between 2000 and 2100.");
+      setLoadingClasses(false);
+      return;
+    }
 
     try {
       const response = await fetch(
@@ -145,6 +181,10 @@ export default function AttendancePage() {
       );
 
       const result = await response.json();
+
+      if (requestId !== classesRequestId.current) {
+        return;
+      }
 
       if (!response.ok || !result.success) {
         throw new Error(result.message || "Unable to load classes.");
@@ -184,12 +224,18 @@ export default function AttendancePage() {
           : firstClass?.sections[0]?.id || "";
       });
     } catch (err) {
+      if (requestId !== classesRequestId.current) {
+        return;
+      }
+
       setClasses([]);
       setClassId("");
       setSectionId("");
       setError(err.message || "Unable to load classes.");
     } finally {
-      setLoadingClasses(false);
+      if (requestId === classesRequestId.current) {
+        setLoadingClasses(false);
+      }
     }
   }, [academicYear]);
 
@@ -199,12 +245,27 @@ export default function AttendancePage() {
     }
 
     loadClasses();
+
+    return () => {
+      classesRequestId.current += 1;
+    };
   }, [user, role, loadClasses]);
 
+  // Load the student register and existing attendance records.
   const loadRegister = useCallback(async () => {
+    const requestId = ++registerRequestId.current;
+
     if (!sectionId || !academicYear || !sessionDate) {
       setStudents([]);
       setAttendanceSession(null);
+      setLoadingRegister(false);
+      return;
+    }
+
+    if (!isValidAcademicYear(academicYear)) {
+      setStudents([]);
+      setAttendanceSession(null);
+      setLoadingRegister(false);
       return;
     }
 
@@ -226,8 +287,14 @@ export default function AttendancePage() {
 
       const result = await response.json();
 
+      if (requestId !== registerRequestId.current) {
+        return;
+      }
+
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Unable to load attendance register.");
+        throw new Error(
+          result.message || "Unable to load attendance register."
+        );
       }
 
       setAttendanceSession(result.data.session);
@@ -240,22 +307,34 @@ export default function AttendancePage() {
         }))
       );
     } catch (err) {
+      if (requestId !== registerRequestId.current) {
+        return;
+      }
+
       setStudents([]);
       setAttendanceSession(null);
       setError(err.message || "Unable to load attendance register.");
     } finally {
-      setLoadingRegister(false);
+      if (requestId === registerRequestId.current) {
+        setLoadingRegister(false);
+      }
     }
   }, [sectionId, academicYear, sessionDate]);
 
   useEffect(() => {
     if (!sectionId) {
+      registerRequestId.current += 1;
       setStudents([]);
       setAttendanceSession(null);
+      setLoadingRegister(false);
       return;
     }
 
     loadRegister();
+
+    return () => {
+      registerRequestId.current += 1;
+    };
   }, [sectionId, academicYear, sessionDate, loadRegister]);
 
   function updateStudent(studentId, changes) {
@@ -317,7 +396,9 @@ export default function AttendancePage() {
       );
     }
 
-    throw new Error(result.message || "Unable to create attendance session.");
+    throw new Error(
+      result.message || "Unable to create attendance session."
+    );
   }
 
   async function handleSave(action) {
@@ -329,13 +410,25 @@ export default function AttendancePage() {
       return;
     }
 
+    if (!isValidAcademicYear(academicYear)) {
+      setError("Please enter a valid academic year between 2000 and 2100.");
+      return;
+    }
+
+    if (!sessionDate) {
+      setError("Please select an attendance date.");
+      return;
+    }
+
     if (students.length === 0) {
       setError("There are no enrolled students in this section.");
       return;
     }
 
     if (!canEdit) {
-      setError("You do not have permission to edit this submitted attendance.");
+      setError(
+        "You do not have permission to edit this submitted attendance."
+      );
       return;
     }
 
@@ -410,12 +503,15 @@ export default function AttendancePage() {
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-rose-200 bg-white p-8 text-center">
         <AlertCircle className="mx-auto mb-3 text-rose-500" size={32} />
+
         <h1 className="text-lg font-bold text-slate-900">
           Access restricted
         </h1>
+
         <p className="mt-2 text-sm text-slate-500">
           You do not have permission to access attendance management.
         </p>
+
         <Link
           href="/admin/dashboard"
           className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
@@ -450,6 +546,7 @@ export default function AttendancePage() {
                 <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
                   Attendance Management
                 </h1>
+
                 <p className="mt-1 text-sm text-slate-500">
                   Manage daily student attendance and class registers.
                 </p>
@@ -476,6 +573,7 @@ export default function AttendancePage() {
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           <div className="mb-5 flex items-center gap-2">
             <CalendarDays size={18} className="text-blue-600" />
+
             <h2 className="font-bold text-slate-900">
               Attendance details
             </h2>
@@ -486,10 +584,12 @@ export default function AttendancePage() {
               <label className="mb-2 block text-xs font-semibold text-slate-600">
                 Academic year
               </label>
+
               <input
                 type="number"
                 min="2000"
                 max="2100"
+                step="1"
                 value={academicYear}
                 onChange={(event) => {
                   setAcademicYear(event.target.value);
@@ -497,15 +597,24 @@ export default function AttendancePage() {
                   setSectionId("");
                   setAttendanceSession(null);
                   setStudents([]);
+                  setError("");
+                  setSuccess("");
                 }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
               />
+
+              {!isValidAcademicYear(academicYear) && (
+                <p className="mt-1.5 text-xs text-rose-600">
+                  Enter a year between 2000 and 2100.
+                </p>
+              )}
             </div>
 
             <div>
               <label className="mb-2 block text-xs font-semibold text-slate-600">
                 Attendance date
               </label>
+
               <input
                 type="date"
                 value={sessionDate}
@@ -518,9 +627,14 @@ export default function AttendancePage() {
               <label className="mb-2 block text-xs font-semibold text-slate-600">
                 Class
               </label>
+
               <select
                 value={classId}
-                disabled={loadingClasses || classes.length === 0}
+                disabled={
+                  loadingClasses ||
+                  !isValidAcademicYear(academicYear) ||
+                  classes.length === 0
+                }
                 onChange={(event) => {
                   const nextClass = classes.find(
                     (item) => item.id === event.target.value
@@ -534,6 +648,7 @@ export default function AttendancePage() {
                 <option value="">
                   {loadingClasses ? "Loading classes..." : "Select class"}
                 </option>
+
                 {classes.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -546,6 +661,7 @@ export default function AttendancePage() {
               <label className="mb-2 block text-xs font-semibold text-slate-600">
                 Section / Group
               </label>
+
               <select
                 value={sectionId}
                 disabled={!activeSections.length}
@@ -553,6 +669,7 @@ export default function AttendancePage() {
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-100"
               >
                 <option value="">Select section</option>
+
                 {activeSections.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -567,10 +684,13 @@ export default function AttendancePage() {
               <span className="rounded-lg bg-blue-50 px-3 py-1.5 font-semibold text-blue-700">
                 {selectedClass.name}
               </span>
+
               <span>/</span>
+
               <span className="font-semibold text-slate-700">
                 {selectedSection.name}
               </span>
+
               <span className="ml-auto">
                 Capacity: {selectedSection.capacity}
               </span>
@@ -594,31 +714,42 @@ export default function AttendancePage() {
         )}
 
         {/* Attendance summary */}
-        <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
           <SummaryCard
             label="Total students"
             value={students.length}
             icon={<Users size={18} />}
             color="slate"
           />
+
           <SummaryCard
             label="Present"
             value={summary.present}
             icon={<CheckCircle2 size={18} />}
             color="emerald"
           />
+
           <SummaryCard
             label="Absent"
             value={summary.absent}
             icon={<AlertCircle size={18} />}
             color="rose"
           />
+
           <SummaryCard
             label="Late"
             value={summary.late}
             icon={<Clock3 size={18} />}
             color="amber"
           />
+
+          <SummaryCard
+            label="Excused"
+            value={summary.excused}
+            icon={<CheckCircle2 size={18} />}
+            color="blue"
+          />
+
           <SummaryCard
             label="Unmarked"
             value={summary.unmarked}
@@ -634,6 +765,7 @@ export default function AttendancePage() {
               <h2 className="font-bold text-slate-900">
                 Student attendance register
               </h2>
+
               <p className="mt-1 text-xs text-slate-500">
                 {selectedClass && selectedSection
                   ? `${selectedClass.name} · ${selectedSection.name} · ${academicYear}`
@@ -650,6 +782,7 @@ export default function AttendancePage() {
                 >
                   Mark all present
                 </button>
+
                 <button
                   type="button"
                   onClick={() => markAll("absent")}
@@ -669,9 +802,11 @@ export default function AttendancePage() {
           ) : !sectionId ? (
             <div className="px-5 py-16 text-center">
               <Users className="mx-auto mb-3 text-slate-300" size={38} />
+
               <h3 className="font-semibold text-slate-800">
                 No class section available
               </h3>
+
               <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
                 {role === "teacher"
                   ? "No sections are assigned to your account for this academic year."
@@ -681,9 +816,11 @@ export default function AttendancePage() {
           ) : students.length === 0 ? (
             <div className="px-5 py-16 text-center">
               <Users className="mx-auto mb-3 text-slate-300" size={38} />
+
               <h3 className="font-semibold text-slate-800">
                 No students enrolled
               </h3>
+
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
                 There are currently no active students enrolled in this
                 section for {academicYear}. Add students and enroll them
@@ -711,20 +848,24 @@ export default function AttendancePage() {
                       <th className="px-5 py-4">Remarks</th>
                     </tr>
                   </thead>
+
                   <tbody className="divide-y divide-slate-100">
                     {students.map((student) => (
                       <tr key={student.id} className="hover:bg-slate-50/70">
                         <td className="px-5 py-4 text-sm font-semibold text-slate-700">
                           {student.rollNumber ?? "—"}
                         </td>
+
                         <td className="px-5 py-4">
                           <p className="text-sm font-semibold text-slate-800">
                             {student.firstName} {student.lastName}
                           </p>
                         </td>
+
                         <td className="px-5 py-4 text-xs text-slate-500">
                           {student.admissionNumber}
                         </td>
+
                         <td className="px-5 py-4">
                           <StatusButtons
                             value={student.attendanceStatus}
@@ -736,6 +877,7 @@ export default function AttendancePage() {
                             }
                           />
                         </td>
+
                         <td className="px-5 py-4">
                           <input
                             type="text"
@@ -769,6 +911,7 @@ export default function AttendancePage() {
                         <p className="text-sm font-bold text-slate-800">
                           {student.firstName} {student.lastName}
                         </p>
+
                         <p className="mt-1 text-[11px] text-slate-500">
                           Roll: {student.rollNumber ?? "—"} ·{" "}
                           {student.admissionNumber}
@@ -824,6 +967,7 @@ export default function AttendancePage() {
             <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
               <div className="text-xs text-slate-500">
                 {markedCount} of {students.length} students marked
+
                 {attendanceSession?.status === "submitted" &&
                   " · Submitted session"}
               </div>
@@ -832,7 +976,12 @@ export default function AttendancePage() {
                 <button
                   type="button"
                   onClick={() => handleSave("save")}
-                  disabled={saving || !canEdit || markedCount === 0}
+                  disabled={
+                    saving ||
+                    !canEdit ||
+                    markedCount === 0 ||
+                    !isValidAcademicYear(academicYear)
+                  }
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving ? (
@@ -840,6 +989,7 @@ export default function AttendancePage() {
                   ) : (
                     <Save size={16} />
                   )}
+
                   Save draft
                 </button>
 
@@ -850,7 +1000,8 @@ export default function AttendancePage() {
                     saving ||
                     !canEdit ||
                     summary.unmarked > 0 ||
-                    students.length === 0
+                    students.length === 0 ||
+                    !isValidAcademicYear(academicYear)
                   }
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -859,6 +1010,7 @@ export default function AttendancePage() {
                   ) : (
                     <Check size={17} />
                   )}
+
                   Submit attendance
                 </button>
               </div>
@@ -886,7 +1038,9 @@ function SummaryCard({ label, value, icon, color }) {
       >
         {icon}
       </div>
+
       <p className="text-xs font-medium text-slate-500">{label}</p>
+
       <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
         {value}
       </p>
@@ -922,6 +1076,7 @@ function StatusButtons({ value, disabled, onChange }) {
             }`}
           >
             {option.short}
+
             <span className="ml-1 hidden lg:inline">
               {option.label}
             </span>

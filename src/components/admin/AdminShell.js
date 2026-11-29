@@ -30,6 +30,7 @@ import {
   UserCog,
   Wallet,
   X,
+  Clock,
 } from "lucide-react";
 
 const roleLabels = {
@@ -89,13 +90,26 @@ const navigationByRole = {
           icon: BookOpenCheck,
         },
         {
+          label: "Period Management",
+          href: "/admin/class-periods",
+          icon: Clock,
+        },
+        {
           label: "Attendance",
           href: "/admin/attendance",
           icon: ClipboardCheck,
         },
-        { label: "Examinations", icon: FileText },
+      {
+  label: "Examinations",
+  href: "/admin/examinations",
+  icon: FileText,
+},
         { label: "Results & Grades", icon: Receipt },
-        { label: "Class Timetable", icon: CalendarDays },
+        {
+    label: "Class Routine",
+    href: "/admin/class-routine",
+    icon: CalendarDays,
+    },
       ],
     },
     {
@@ -163,13 +177,26 @@ const navigationByRole = {
           icon: BookOpenCheck,
         },
         {
+          label: "Period Management",
+          href: "/admin/class-periods",
+          icon: Clock,
+        },
+        {
           label: "Attendance",
           href: "/admin/attendance",
           icon: ClipboardCheck,
         },
-        { label: "Examinations", icon: FileText },
+        {
+  label: "Examinations",
+  href: "/admin/examinations",
+  icon: FileText,
+},
         { label: "Results & Grades", icon: Receipt },
-        { label: "Class Timetable", icon: CalendarDays },
+        {
+      label: "Class Routine",
+     href: "/admin/class-routine",
+      icon: CalendarDays,
+       },
       ],
     },
     {
@@ -487,15 +514,21 @@ export default function AdminShell({ children }) {
               ? "Subject Management"
               : pathname.startsWith("/admin/subjects/")
                 ? "Subject Management"
-                : pathname.startsWith("/admin/teacher-subject-assignments")
-                  ? "Teacher Subject Assignments"
-                  : pathname.startsWith("/admin/teacher-assignments")
-                    ? "Teacher Class Assignments"
-                    : pathname.startsWith("/admin/teachers")
-                      ? "Teacher Management"
-                      : pathname.startsWith("/admin/users")
-                        ? "User Management"
-                        : "School Workspace";
+               : pathname.startsWith("/admin/examinations")
+  ? "Examinations"
+  : pathname.startsWith("/admin/class-periods")
+    ? "Period Management"
+                  : pathname.startsWith("/admin/class-routine")
+                    ? "Class Routine"
+                    : pathname.startsWith("/admin/teacher-subject-assignments")
+                      ? "Teacher Subject Assignments"
+                      : pathname.startsWith("/admin/teacher-assignments")
+                        ? "Teacher Class Assignments"
+                        : pathname.startsWith("/admin/teachers")
+                          ? "Teacher Management"
+                          : pathname.startsWith("/admin/users")
+                            ? "User Management"
+                            : "School Workspace";
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] text-slate-800">
