@@ -780,7 +780,20 @@ export const studentEnrollments = pgTable(
       length: 30,
     }),
 
-    isActive: boolean("is_active").notNull().default(true),
+     isActive: boolean("is_active").notNull().default(true),
+
+    // Archive metadata. Normal transfer/promotion history stays unarchived.
+    archivedAt: timestamp("archived_at", {
+      withTimezone: true,
+    }),
+
+    archivedByUserId: varchar("archived_by_user_id", {
+      length: 255,
+    }),
+
+    archiveReason: varchar("archive_reason", {
+      length: 500,
+    }),
 
     enrolledAt: timestamp("enrolled_at", {
       withTimezone: true,

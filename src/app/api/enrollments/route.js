@@ -20,12 +20,16 @@ import {
 import { requirePermission } from "@/lib/auth/require-permission";
 
 const ACADEMIC_YEAR_REGEX = /^\d{4}(-\d{4})?$/;
+
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function jsonError(message, status = 400) {
   return NextResponse.json(
-    { success: false, message },
+    {
+      success: false,
+      message,
+    },
     { status }
   );
 }
@@ -49,11 +53,20 @@ function isValidAcademicYear(value) {
 
 function getNextAcademicYear(value) {
   if (value.includes("-")) {
-    const [start, end] = value.split("-").map(Number);
+    const [, end] = value.split("-").map(Number);
     return `${end}-${end + 1}`;
   }
 
   return String(Number(value) + 1);
+}
+
+function getPreviousAcademicYear(value) {
+  if (value.includes("-")) {
+    const [start] = value.split("-").map(Number);
+    return `${start - 1}-${start}`;
+  }
+
+  return String(Number(value) - 1);
 }
 
 function isUniqueConstraintError(error) {
@@ -63,9 +76,17 @@ function isUniqueConstraintError(error) {
   );
 }
 
+function getErrorMessage(error) {
+  return error instanceof Error ? error.message : "";
+}
+
+// --------------------------------------------------
 // GET /api/enrollments
-// Default: current active enrollment records.
-// ?history=true: includes previous inactive enrollment records.
+//
+// Default: active enrollment records.
+// ?history=true: includes inactive and archived records.
+// --------------------------------------------------
+
 export async function GET(request) {
   try {
     const permission = await requirePermission(
@@ -107,7 +128,9 @@ export async function GET(request) {
     ];
 
     if (!history) {
-      conditions.push(eq(studentEnrollments.isActive, true));
+      conditions.push(
+        eq(studentEnrollments.isActive, true)
+      );
     }
 
     if (academicYear) {
@@ -123,14 +146,14 @@ export async function GET(request) {
     }
 
     if (search) {
-      const searchCondition = or(
-        ilike(students.admissionNumber, `%${search}%`),
-        ilike(students.firstName, `%${search}%`),
-        ilike(students.lastName, `%${search}%`),
-        ilike(studentEnrollments.rollNumber, `%${search}%`)
+      conditions.push(
+        or(
+          ilike(students.admissionNumber, `%${search}%`),
+          ilike(students.firstName, `%${search}%`),
+          ilike(students.lastName, `%${search}%`),
+          ilike(studentEnrollments.rollNumber, `%${search}%`)
+        )
       );
-
-      conditions.push(searchCondition);
     }
 
     const data = await db
@@ -147,6 +170,10 @@ export async function GET(request) {
         rollNumber: studentEnrollments.rollNumber,
         isActive: studentEnrollments.isActive,
         enrolledAt: studentEnrollments.enrolledAt,
+
+        archivedAt: studentEnrollments.archivedAt,
+        archivedByUserId: studentEnrollments.archivedByUserId,
+        archiveReason: studentEnrollments.archiveReason,
 
         classSectionId: classSections.id,
         sectionName: classSections.name,
@@ -188,11 +215,14 @@ export async function GET(request) {
   }
 }
 
+// --------------------------------------------------
 // POST /api/enrollments
 //
-// action: "enroll"   -> enroll an existing student.
-// action: "transfer" -> transfer within the same academic year.
-// action: "promote"  -> enroll into the next academic year.
+// action: enroll
+// action: transfer
+// action: promote
+// --------------------------------------------------
+
 export async function POST(request) {
   try {
     const body = await request.json();
@@ -249,8 +279,7 @@ export async function POST(request) {
     }
 
     const result = await db.transaction(async (tx) => {
-      // Lock the student row to prevent simultaneous enrollment
-      // operations for the same student.
+      // Lock the student to prevent simultaneous enrollment changes.
       const [student] = await tx
         .select({
           id: students.id,
@@ -325,7 +354,7 @@ export async function POST(request) {
           throw new Error("NO_ENROLLMENT_CHANGE");
         }
 
-        // Preserve the previous record as inactive history.
+        // Preserve the previous placement as normal history.
         await tx
           .update(studentEnrollments)
           .set({
@@ -343,9 +372,7 @@ export async function POST(request) {
         }
 
         const previousAcademicYear =
-          academicYear.includes("-")
-            ? `${Number(academicYear.split("-")[0]) - 1}-${Number(academicYear.split("-")[0])}`
-            : String(Number(academicYear) - 1);
+          getPreviousAcademicYear(academicYear);
 
         const [previousEnrollment] = await tx
           .select({
@@ -398,8 +425,10 @@ export async function POST(request) {
 
     const successMessage = {
       enroll: "Student enrolled successfully.",
-      transfer: "Student transferred successfully. Previous enrollment history has been preserved.",
-      promote: "Student promoted successfully. Previous academic year records have been preserved.",
+      transfer:
+        "Student transferred successfully. Previous enrollment history has been preserved.",
+      promote:
+        "Student promoted successfully. Previous academic year records have been preserved.",
     }[action];
 
     return NextResponse.json({
@@ -408,44 +437,38 @@ export async function POST(request) {
       data: result,
     });
   } catch (error) {
-    if (error.message === "STUDENT_NOT_FOUND") {
-      return jsonError("Student not found.", 404);
-    }
+    const message = getErrorMessage(error);
 
-    if (error.message === "INVALID_TARGET_SECTION") {
-      return jsonError(
-        "The selected class or section is inactive or unavailable."
-      );
-    }
+    const errors = {
+      STUDENT_NOT_FOUND: ["Student not found.", 404],
+      INVALID_TARGET_SECTION: [
+        "The selected class or section is inactive or unavailable.",
+        400,
+      ],
+      ENROLLMENT_ALREADY_EXISTS: [
+        "This student already has an active enrollment for this academic year.",
+        409,
+      ],
+      SOURCE_ENROLLMENT_NOT_FOUND: [
+        "No active enrollment was found for this student in the selected academic year.",
+        404,
+      ],
+      NO_ENROLLMENT_CHANGE: [
+        "The student is already enrolled in this section with this roll number.",
+        400,
+      ],
+      PREVIOUS_ENROLLMENT_NOT_FOUND: [
+        "The student does not have an active enrollment in the previous academic year.",
+        400,
+      ],
+      INVALID_PROMOTION_YEAR: [
+        "Promotion must be to the immediately following academic year.",
+        400,
+      ],
+    };
 
-    if (error.message === "ENROLLMENT_ALREADY_EXISTS") {
-      return jsonError(
-        "This student already has an active enrollment for this academic year."
-      );
-    }
-
-    if (error.message === "SOURCE_ENROLLMENT_NOT_FOUND") {
-      return jsonError(
-        "No active enrollment was found for this student in the selected academic year."
-      );
-    }
-
-    if (error.message === "NO_ENROLLMENT_CHANGE") {
-      return jsonError(
-        "The student is already enrolled in this section with this roll number."
-      );
-    }
-
-    if (error.message === "PREVIOUS_ENROLLMENT_NOT_FOUND") {
-      return jsonError(
-        "The student does not have an active enrollment in the previous academic year."
-      );
-    }
-
-    if (error.message === "INVALID_PROMOTION_YEAR") {
-      return jsonError(
-        "Promotion must be to the immediately following academic year."
-      );
+    if (errors[message]) {
+      return jsonError(...errors[message]);
     }
 
     if (isUniqueConstraintError(error)) {
@@ -459,6 +482,306 @@ export async function POST(request) {
 
     return jsonError(
       "Unable to complete the enrollment operation.",
+      500
+    );
+  }
+}
+
+// --------------------------------------------------
+// PATCH /api/enrollments
+//
+// action: edit
+// action: archive
+// action: restore
+//
+// Edit changes the roll number only.
+// Class/section changes must use Transfer.
+// --------------------------------------------------
+
+export async function PATCH(request) {
+  try {
+    const body = await request.json();
+
+    const action = String(body.action || "").trim();
+
+    const permissionAction = {
+      edit: "update",
+      archive: "archive",
+      restore: "restore",
+    }[action];
+
+    if (!permissionAction) {
+      return jsonError("Invalid enrollment management action.");
+    }
+
+    const permission = await requirePermission(
+      request,
+      "enrollments",
+      permissionAction
+    );
+
+    if (!permission.authorized) {
+      return permission.response;
+    }
+
+    const enrollmentId = String(body.enrollmentId || "").trim();
+
+    if (!UUID_REGEX.test(enrollmentId)) {
+      return jsonError("Please select a valid enrollment record.");
+    }
+
+    if (action === "edit") {
+      const rollNumber = String(body.rollNumber ?? "").trim();
+
+      if (!rollNumber) {
+        return jsonError("Roll number is required.");
+      }
+
+      if (rollNumber.length > 30) {
+        return jsonError(
+          "Roll number cannot exceed 30 characters."
+        );
+      }
+
+      const updatedEnrollment = await db.transaction(async (tx) => {
+        const [enrollment] = await tx
+          .select()
+          .from(studentEnrollments)
+          .where(eq(studentEnrollments.id, enrollmentId))
+          .for("update");
+
+        if (!enrollment) {
+          throw new Error("ENROLLMENT_NOT_FOUND");
+        }
+
+        if (!enrollment.isActive || enrollment.archivedAt) {
+          throw new Error("ENROLLMENT_NOT_ACTIVE");
+        }
+
+        if (enrollment.rollNumber === rollNumber) {
+          throw new Error("NO_ENROLLMENT_CHANGE");
+        }
+
+        const [updated] = await tx
+          .update(studentEnrollments)
+          .set({
+            rollNumber,
+            updatedAt: new Date(),
+          })
+          .where(eq(studentEnrollments.id, enrollmentId))
+          .returning();
+
+        return updated;
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "Enrollment roll number updated successfully.",
+        data: updatedEnrollment,
+      });
+    }
+
+    if (action === "archive") {
+      const archiveReason = String(body.reason || "").trim();
+
+      if (archiveReason.length > 500) {
+        return jsonError(
+          "Archive reason cannot exceed 500 characters."
+        );
+      }
+
+      const archivedEnrollment = await db.transaction(async (tx) => {
+        const [enrollment] = await tx
+          .select()
+          .from(studentEnrollments)
+          .where(eq(studentEnrollments.id, enrollmentId))
+          .for("update");
+
+        if (!enrollment) {
+          throw new Error("ENROLLMENT_NOT_FOUND");
+        }
+
+        if (!enrollment.isActive) {
+          throw new Error("ENROLLMENT_NOT_ACTIVE");
+        }
+
+        const [updated] = await tx
+          .update(studentEnrollments)
+          .set({
+            isActive: false,
+            archivedAt: new Date(),
+            archivedByUserId: String(permission.user.id),
+            archiveReason: archiveReason || null,
+            updatedAt: new Date(),
+          })
+          .where(eq(studentEnrollments.id, enrollmentId))
+          .returning();
+
+        return updated;
+      });
+
+      return NextResponse.json({
+        success: true,
+        message:
+          "Enrollment archived successfully. The record and its history have been preserved.",
+        data: archivedEnrollment,
+      });
+    }
+
+    if (action === "restore") {
+      const restoredEnrollment = await db.transaction(async (tx) => {
+        const [enrollment] = await tx
+          .select()
+          .from(studentEnrollments)
+          .where(eq(studentEnrollments.id, enrollmentId))
+          .for("update");
+
+        if (!enrollment) {
+          throw new Error("ENROLLMENT_NOT_FOUND");
+        }
+
+        if (enrollment.isActive || !enrollment.archivedAt) {
+          throw new Error("ENROLLMENT_NOT_ARCHIVED");
+        }
+
+        const [student] = await tx
+          .select({
+            id: students.id,
+          })
+          .from(students)
+          .where(
+            and(
+              eq(students.id, enrollment.studentId),
+              isNull(students.deletedAt)
+            )
+          );
+
+        if (!student) {
+          throw new Error("STUDENT_NOT_FOUND");
+        }
+
+        // Do not restore if another active enrollment exists
+        // for this student and academic year.
+        const [existingActiveEnrollment] = await tx
+          .select({
+            id: studentEnrollments.id,
+          })
+          .from(studentEnrollments)
+          .where(
+            and(
+              eq(
+                studentEnrollments.studentId,
+                enrollment.studentId
+              ),
+              eq(
+                studentEnrollments.academicYear,
+                enrollment.academicYear
+              ),
+              eq(studentEnrollments.isActive, true)
+            )
+          )
+          .limit(1);
+
+        if (existingActiveEnrollment) {
+          throw new Error("ACTIVE_ENROLLMENT_EXISTS");
+        }
+
+        // The original class and section must still be active.
+        const [targetSection] = await tx
+          .select({
+            id: classSections.id,
+            isActive: classSections.isActive,
+            classIsActive: schoolClasses.isActive,
+          })
+          .from(classSections)
+          .innerJoin(
+            schoolClasses,
+            eq(classSections.classId, schoolClasses.id)
+          )
+          .where(
+            eq(classSections.id, enrollment.classSectionId)
+          );
+
+        if (
+          !targetSection ||
+          !targetSection.isActive ||
+          !targetSection.classIsActive
+        ) {
+          throw new Error("RESTORE_SECTION_UNAVAILABLE");
+        }
+
+        const [updated] = await tx
+          .update(studentEnrollments)
+          .set({
+            isActive: true,
+            archivedAt: null,
+            archivedByUserId: null,
+            archiveReason: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(studentEnrollments.id, enrollmentId))
+          .returning();
+
+        return updated;
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "Enrollment restored successfully.",
+        data: restoredEnrollment,
+      });
+    }
+
+    return jsonError("Invalid enrollment management action.");
+  } catch (error) {
+    const message = getErrorMessage(error);
+
+    const errors = {
+      ENROLLMENT_NOT_FOUND: [
+        "Enrollment record not found.",
+        404,
+      ],
+      ENROLLMENT_NOT_ACTIVE: [
+        "This enrollment is not active and cannot be edited or archived again.",
+        409,
+      ],
+      NO_ENROLLMENT_CHANGE: [
+        "The new roll number is the same as the current roll number.",
+        400,
+      ],
+      ENROLLMENT_NOT_ARCHIVED: [
+        "This record is not an archived enrollment and cannot be restored.",
+        409,
+      ],
+      STUDENT_NOT_FOUND: [
+        "The student no longer exists or has been archived.",
+        404,
+      ],
+      ACTIVE_ENROLLMENT_EXISTS: [
+        "This student already has another active enrollment for this academic year. Resolve that enrollment before restoring this record.",
+        409,
+      ],
+      RESTORE_SECTION_UNAVAILABLE: [
+        "The original class or section is inactive or unavailable. Activate it before restoring this enrollment.",
+        409,
+      ],
+    };
+
+    if (errors[message]) {
+      return jsonError(...errors[message]);
+    }
+
+    if (isUniqueConstraintError(error)) {
+      return jsonError(
+        "This roll number is already assigned in the selected section and academic year.",
+        409
+      );
+    }
+
+    console.error("PATCH /api/enrollments error:", error);
+
+    return jsonError(
+      "Unable to update the enrollment record.",
       500
     );
   }

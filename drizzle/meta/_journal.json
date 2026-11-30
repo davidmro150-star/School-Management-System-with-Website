@@ -85,6 +85,13 @@
       "when": 1796036629472,
       "tag": "0011_futuristic_starbolt",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796054303532,
+      "tag": "0012_add_enrollment_archive_fields",
+      "breakpoints": true
     }
   ]
 }

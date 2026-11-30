@@ -18,12 +18,18 @@ import {
   ClipboardCheck,
   Clock3,
   Loader2,
+  RefreshCw,
   Save,
   Users,
+  X,
 } from "lucide-react";
 
 import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
 
 function getDhakaDate() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -39,7 +45,7 @@ function getCurrentAcademicYear() {
 }
 
 function isValidAcademicYear(value) {
-  if (!/^\d{4}$/.test(value)) {
+  if (!/^\d{4}$/.test(String(value))) {
     return false;
   }
 
@@ -48,30 +54,47 @@ function isValidAcademicYear(value) {
   return year >= 2000 && year <= 2100;
 }
 
+function getDateForYear(year, previousDate = getDhakaDate()) {
+  if (!isValidAcademicYear(year)) {
+    return previousDate;
+  }
+
+  const match = String(previousDate).match(
+    /^\d{4}-(\d{2})-(\d{2})$/
+  );
+
+  const month = match?.[1] || "01";
+  const day = match?.[2] || "01";
+
+  const lastDay = new Date(
+    Date.UTC(Number(year), Number(month), 0)
+  ).getUTCDate();
+
+  return `${year}-${month}-${String(
+    Math.min(Number(day), lastDay)
+  ).padStart(2, "0")}`;
+}
+
 const statusOptions = [
   {
     value: "present",
     label: "Present",
     short: "P",
-    color: "emerald",
   },
   {
     value: "absent",
     label: "Absent",
     short: "A",
-    color: "rose",
   },
   {
     value: "late",
     label: "Late",
     short: "L",
-    color: "amber",
   },
   {
     value: "excused",
     label: "Excused",
     short: "E",
-    color: "blue",
   },
 ];
 
@@ -82,11 +105,24 @@ const statusStyles = {
   excused: "border-blue-200 bg-blue-50 text-blue-700",
 };
 
+const selectedStatusStyles = {
+  present: "border-emerald-600 bg-emerald-600 text-white",
+  absent: "border-rose-600 bg-rose-600 text-white",
+  late: "border-amber-500 bg-amber-500 text-white",
+  excused: "border-blue-600 bg-blue-600 text-white",
+};
+
+/* -------------------------------------------------------------------------- */
+/* Attendance page                                                            */
+/* -------------------------------------------------------------------------- */
+
 export default function AttendancePage() {
   const { data: sessionData, isPending: sessionPending } = useSession();
 
   const user = sessionData?.user;
   const role = user?.role;
+
+  const currentYear = getCurrentAcademicYear();
 
   const [academicYear, setAcademicYear] = useState(
     getCurrentAcademicYear
@@ -108,9 +144,18 @@ export default function AttendancePage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Prevent older API responses from replacing newer selections.
+  // Prevent older requests from replacing newer selections.
   const classesRequestId = useRef(0);
   const registerRequestId = useRef(0);
+
+  const validYear = isValidAcademicYear(academicYear);
+
+  const dateMatchesYear =
+    validYear &&
+    Boolean(sessionDate) &&
+    sessionDate.slice(0, 4) === academicYear;
+
+  const isAdministrator = ["superAdmin", "principal"].includes(role);
 
   const selectedClass = useMemo(
     () => classes.find((item) => item.id === classId) || null,
@@ -127,8 +172,6 @@ export default function AttendancePage() {
     [activeSections, sectionId]
   );
 
-  const isAdministrator = ["superAdmin", "principal"].includes(role);
-
   const canEdit =
     !attendanceSession ||
     attendanceSession.status !== "submitted" ||
@@ -144,8 +187,13 @@ export default function AttendancePage() {
     };
 
     students.forEach((student) => {
-      if (student.attendanceStatus in counts) {
-        counts[student.attendanceStatus] += 1;
+      const status = student.attendanceStatus;
+
+      if (
+        status &&
+        Object.prototype.hasOwnProperty.call(counts, status)
+      ) {
+        counts[status] += 1;
       } else {
         counts.unmarked += 1;
       }
@@ -156,7 +204,63 @@ export default function AttendancePage() {
 
   const markedCount = students.length - summary.unmarked;
 
-  // Load active classes and sections.
+  const yearShortcuts = [
+    Number(currentYear) - 1,
+    Number(currentYear),
+    Number(currentYear) + 1,
+  ].filter((year) => year >= 2000 && year <= 2100);
+
+  /* ------------------------------------------------------------------------ */
+  /* Academic year and selection handlers                                     */
+  /* ------------------------------------------------------------------------ */
+
+  const handleAcademicYearChange = useCallback((value) => {
+    setAcademicYear(value);
+
+    if (isValidAcademicYear(value)) {
+      setSessionDate((currentDate) =>
+        getDateForYear(value, currentDate)
+      );
+    }
+
+    setClassId("");
+    setSectionId("");
+    setClasses([]);
+    setStudents([]);
+    setAttendanceSession(null);
+    setError("");
+    setSuccess("");
+  }, []);
+
+  function handleClassChange(value) {
+    const nextClass = classes.find((item) => item.id === value);
+
+    setClassId(value);
+    setSectionId(nextClass?.sections?.[0]?.id || "");
+    setStudents([]);
+    setAttendanceSession(null);
+    setError("");
+    setSuccess("");
+  }
+
+  function handleSectionChange(value) {
+    setSectionId(value);
+    setStudents([]);
+    setAttendanceSession(null);
+    setError("");
+    setSuccess("");
+  }
+
+  function handleDateChange(value) {
+    setSessionDate(value);
+    setError("");
+    setSuccess("");
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Load classes and sections                                                */
+  /* ------------------------------------------------------------------------ */
+
   const loadClasses = useCallback(async () => {
     const requestId = ++classesRequestId.current;
 
@@ -169,15 +273,23 @@ export default function AttendancePage() {
       setSectionId("");
       setStudents([]);
       setAttendanceSession(null);
-      setError("Please enter a valid academic year between 2000 and 2100.");
+
+      setError(
+        "Please enter a valid academic year between 2000 and 2100."
+      );
+
       setLoadingClasses(false);
       return;
     }
 
     try {
       const response = await fetch(
-        `/api/attendance/classes?academicYear=${encodeURIComponent(academicYear)}`,
-        { cache: "no-store" }
+        `/api/attendance/classes?academicYear=${encodeURIComponent(
+          academicYear
+        )}`,
+        {
+          cache: "no-store",
+        }
       );
 
       const result = await response.json();
@@ -215,11 +327,11 @@ export default function AttendancePage() {
       const firstClass = activeClasses[0];
 
       setSectionId((current) => {
-        const sectionStillExists = activeClasses.some((item) =>
+        const stillExists = activeClasses.some((item) =>
           item.sections.some((section) => section.id === current)
         );
 
-        return sectionStillExists
+        return stillExists
           ? current
           : firstClass?.sections[0]?.id || "";
       });
@@ -231,6 +343,7 @@ export default function AttendancePage() {
       setClasses([]);
       setClassId("");
       setSectionId("");
+
       setError(err.message || "Unable to load classes.");
     } finally {
       if (requestId === classesRequestId.current) {
@@ -251,7 +364,10 @@ export default function AttendancePage() {
     };
   }, [user, role, loadClasses]);
 
-  // Load the student register and existing attendance records.
+  /* ------------------------------------------------------------------------ */
+  /* Load student register and attendance records                             */
+  /* ------------------------------------------------------------------------ */
+
   const loadRegister = useCallback(async () => {
     const requestId = ++registerRequestId.current;
 
@@ -282,7 +398,9 @@ export default function AttendancePage() {
 
       const response = await fetch(
         `/api/attendance/register?${params.toString()}`,
-        { cache: "no-store" }
+        {
+          cache: "no-store",
+        }
       );
 
       const result = await response.json();
@@ -313,7 +431,10 @@ export default function AttendancePage() {
 
       setStudents([]);
       setAttendanceSession(null);
-      setError(err.message || "Unable to load attendance register.");
+
+      setError(
+        err.message || "Unable to load attendance register."
+      );
     } finally {
       if (requestId === registerRequestId.current) {
         setLoadingRegister(false);
@@ -337,11 +458,18 @@ export default function AttendancePage() {
     };
   }, [sectionId, academicYear, sessionDate, loadRegister]);
 
+  /* ------------------------------------------------------------------------ */
+  /* Attendance editing                                                       */
+  /* ------------------------------------------------------------------------ */
+
   function updateStudent(studentId, changes) {
     setStudents((current) =>
       current.map((student) =>
         student.id === studentId
-          ? { ...student, ...changes }
+          ? {
+              ...student,
+              ...changes,
+            }
           : student
       )
     );
@@ -350,7 +478,9 @@ export default function AttendancePage() {
   }
 
   function markAll(status) {
-    if (!canEdit) return;
+    if (!canEdit || saving) {
+      return;
+    }
 
     setStudents((current) =>
       current.map((student) => ({
@@ -361,6 +491,10 @@ export default function AttendancePage() {
 
     setSuccess("");
   }
+
+  /* ------------------------------------------------------------------------ */
+  /* Create attendance session when necessary                                 */
+  /* ------------------------------------------------------------------------ */
 
   async function getOrCreateSession() {
     if (attendanceSession?.id) {
@@ -387,7 +521,6 @@ export default function AttendancePage() {
       return result.data;
     }
 
-    // Another administrator may have created the session already.
     if (response.status === 409) {
       await loadRegister();
 
@@ -401,6 +534,10 @@ export default function AttendancePage() {
     );
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Save draft or submit attendance                                          */
+  /* ------------------------------------------------------------------------ */
+
   async function handleSave(action) {
     setError("");
     setSuccess("");
@@ -410,13 +547,22 @@ export default function AttendancePage() {
       return;
     }
 
-    if (!isValidAcademicYear(academicYear)) {
-      setError("Please enter a valid academic year between 2000 and 2100.");
+    if (!validYear) {
+      setError(
+        "Please enter a valid academic year between 2000 and 2100."
+      );
       return;
     }
 
     if (!sessionDate) {
       setError("Please select an attendance date.");
+      return;
+    }
+
+    if (!dateMatchesYear) {
+      setError(
+        `The attendance date must belong to academic year ${academicYear}. Please correct the date before saving.`
+      );
       return;
     }
 
@@ -472,7 +618,9 @@ export default function AttendancePage() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Unable to save attendance.");
+        throw new Error(
+          result.message || "Unable to save attendance."
+        );
       }
 
       setAttendanceSession(result.data.session);
@@ -491,18 +639,28 @@ export default function AttendancePage() {
     }
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Loading and access states                                                */
+  /* ------------------------------------------------------------------------ */
+
   if (sessionPending) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="animate-spin text-blue-600" size={28} />
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <Loader2
+          className="animate-spin text-blue-600"
+          size={28}
+        />
       </div>
     );
   }
 
   if (!user || !["superAdmin", "principal", "teacher"].includes(role)) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-rose-200 bg-white p-8 text-center">
-        <AlertCircle className="mx-auto mb-3 text-rose-500" size={32} />
+      <div className="mx-auto max-w-xl rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
+        <AlertCircle
+          className="mx-auto mb-3 text-rose-500"
+          size={32}
+        />
 
         <h1 className="text-lg font-bold text-slate-900">
           Access restricted
@@ -514,139 +672,186 @@ export default function AttendancePage() {
 
         <Link
           href="/admin/dashboard"
-          className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
+          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={15} />
           Back to dashboard
         </Link>
       </div>
     );
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Main page                                                                */
+  /* ------------------------------------------------------------------------ */
+
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-5 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-7xl">
-        {/* Page heading */}
-        <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
+    <main className="min-h-screen bg-slate-50 px-3 py-4 sm:px-5 sm:py-5 lg:px-7">
+      <div className="mx-auto max-w-[1500px]">
+
+        {/* Compact page header */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <Link
               href="/admin/dashboard"
-              className="mb-3 inline-flex items-center gap-2 text-xs font-semibold text-slate-500 transition hover:text-blue-600"
+              className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-blue-600"
             >
-              <ArrowLeft size={15} />
-              Back to dashboard
+              <ArrowLeft size={14} />
+              Dashboard
             </Link>
 
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm">
-                <ClipboardCheck size={22} />
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                Attendance
+              </h1>
 
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                  Attendance Management
-                </h1>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  Manage daily student attendance and class registers.
-                </p>
-              </div>
+              {attendanceSession && (
+                <span
+                  className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-wide ${
+                    attendanceSession.status === "submitted"
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-amber-100 text-amber-700"
+                  }`}
+                >
+                  {attendanceSession.status === "submitted"
+                    ? "Submitted"
+                    : "Draft"}
+                </span>
+              )}
             </div>
+
+            <p className="mt-1 text-xs text-slate-500">
+              Daily student attendance register
+            </p>
           </div>
 
-          {attendanceSession && (
-            <span
-              className={`rounded-full px-3 py-1.5 text-xs font-bold ${
-                attendanceSession.status === "submitted"
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-amber-100 text-amber-700"
-              }`}
-            >
-              {attendanceSession.status === "submitted"
-                ? "Submitted"
-                : "Draft"}
-            </span>
-          )}
+          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <CalendarDays size={15} className="text-blue-600" />
+
+            <div>
+              <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                Academic year
+              </p>
+
+              <p className="text-sm font-bold tabular-nums text-slate-800">
+                {academicYear || "—"}
+              </p>
+            </div>
+          </div>
         </div>
 
-        {/* Selection panel */}
-        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-          <div className="mb-5 flex items-center gap-2">
-            <CalendarDays size={18} className="text-blue-600" />
+        {/* Compact filters */}
+        <section className="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center gap-2">
+            <CalendarDays size={15} className="text-blue-600" />
 
-            <h2 className="font-bold text-slate-900">
+            <h2 className="text-xs font-bold text-slate-800">
               Attendance details
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+
+            {/* Academic year */}
             <div>
-              <label className="mb-2 block text-xs font-semibold text-slate-600">
+              <label
+                htmlFor="academicYear"
+                className="mb-1.5 block text-[11px] font-semibold text-slate-500"
+              >
                 Academic year
               </label>
 
               <input
+                id="academicYear"
                 type="number"
                 min="2000"
                 max="2100"
                 step="1"
                 value={academicYear}
-                onChange={(event) => {
-                  setAcademicYear(event.target.value);
-                  setClassId("");
-                  setSectionId("");
-                  setAttendanceSession(null);
-                  setStudents([]);
-                  setError("");
-                  setSuccess("");
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                onChange={(event) =>
+                  handleAcademicYearChange(event.target.value)
+                }
+                placeholder="e.g. 2027"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
               />
 
-              {!isValidAcademicYear(academicYear) && (
-                <p className="mt-1.5 text-xs text-rose-600">
-                  Enter a year between 2000 and 2100.
-                </p>
-              )}
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {yearShortcuts.map((year) => (
+                  <button
+                    key={year}
+                    type="button"
+                    onClick={() =>
+                      handleAcademicYearChange(String(year))
+                    }
+                    className={`rounded-md px-2 py-1 text-[10px] font-bold transition ${
+                      academicYear === String(year)
+                        ? "bg-blue-600 text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                    }`}
+                  >
+                    {year}
+                    {year === Number(currentYear) && " · Current"}
+                  </button>
+                ))}
+              </div>
             </div>
 
+            {/* Attendance date */}
             <div>
-              <label className="mb-2 block text-xs font-semibold text-slate-600">
+              <label
+                htmlFor="sessionDate"
+                className="mb-1.5 block text-[11px] font-semibold text-slate-500"
+              >
                 Attendance date
               </label>
 
               <input
+                id="sessionDate"
                 type="date"
                 value={sessionDate}
-                onChange={(event) => setSessionDate(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                onChange={(event) =>
+                  handleDateChange(event.target.value)
+                }
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
               />
+
+              <p
+                className={`mt-2 text-[10px] font-medium ${
+                  dateMatchesYear
+                    ? "text-slate-400"
+                    : "text-rose-600"
+                }`}
+              >
+                {dateMatchesYear
+                  ? `Date is within ${academicYear}.`
+                  : `Select a date in ${academicYear}.`}
+              </p>
             </div>
 
+            {/* Class */}
             <div>
-              <label className="mb-2 block text-xs font-semibold text-slate-600">
+              <label
+                htmlFor="attendanceClass"
+                className="mb-1.5 block text-[11px] font-semibold text-slate-500"
+              >
                 Class
               </label>
 
               <select
+                id="attendanceClass"
                 value={classId}
                 disabled={
                   loadingClasses ||
-                  !isValidAcademicYear(academicYear) ||
+                  !validYear ||
                   classes.length === 0
                 }
-                onChange={(event) => {
-                  const nextClass = classes.find(
-                    (item) => item.id === event.target.value
-                  );
-
-                  setClassId(event.target.value);
-                  setSectionId(nextClass?.sections[0]?.id || "");
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-100"
+                onChange={(event) =>
+                  handleClassChange(event.target.value)
+                }
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 disabled:cursor-not-allowed disabled:bg-slate-100"
               >
                 <option value="">
-                  {loadingClasses ? "Loading classes..." : "Select class"}
+                  {loadingClasses ? "Loading..." : "Select class"}
                 </option>
 
                 {classes.map((item) => (
@@ -657,16 +862,23 @@ export default function AttendancePage() {
               </select>
             </div>
 
+            {/* Section */}
             <div>
-              <label className="mb-2 block text-xs font-semibold text-slate-600">
+              <label
+                htmlFor="attendanceSection"
+                className="mb-1.5 block text-[11px] font-semibold text-slate-500"
+              >
                 Section / Group
               </label>
 
               <select
+                id="attendanceSection"
                 value={sectionId}
                 disabled={!activeSections.length}
-                onChange={(event) => setSectionId(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 disabled:bg-slate-100"
+                onChange={(event) =>
+                  handleSectionChange(event.target.value)
+                }
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 disabled:cursor-not-allowed disabled:bg-slate-100"
               >
                 <option value="">Select section</option>
 
@@ -679,194 +891,263 @@ export default function AttendancePage() {
             </div>
           </div>
 
+          {!validYear && (
+            <p className="mt-3 text-xs font-medium text-rose-600">
+              Enter an academic year between 2000 and 2100.
+            </p>
+          )}
+
+          {validYear && !dateMatchesYear && (
+            <p className="mt-3 text-xs font-medium text-rose-600">
+              Attendance date must belong to academic year {academicYear}.
+            </p>
+          )}
+
           {selectedClass && selectedSection && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="rounded-lg bg-blue-50 px-3 py-1.5 font-semibold text-blue-700">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <p className="text-xs font-semibold text-slate-700">
                 {selectedClass.name}
-              </span>
-
-              <span>/</span>
-
-              <span className="font-semibold text-slate-700">
+                <span className="mx-2 text-slate-300">/</span>
                 {selectedSection.name}
-              </span>
+              </p>
 
-              <span className="ml-auto">
-                Capacity: {selectedSection.capacity}
-              </span>
+              <p className="text-[11px] text-slate-400">
+                Section capacity: {selectedSection.capacity ?? "—"}
+              </p>
             </div>
           )}
         </section>
 
-        {/* Error and success messages */}
+        {/* Error message */}
         {error && (
-          <div className="mb-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-            <AlertCircle size={18} className="mt-0.5 shrink-0" />
-            <p>{error}</p>
+          <div
+            role="alert"
+            className="mb-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700"
+          >
+            <AlertCircle size={16} className="mt-0.5 shrink-0" />
+
+            <p className="flex-1 leading-5">{error}</p>
+
+            <button
+              type="button"
+              onClick={() => setError("")}
+              className="rounded p-0.5 hover:bg-rose-100"
+              aria-label="Dismiss error"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
+        {/* Success message */}
         {success && (
-          <div className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-            <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
-            <p>{success}</p>
+          <div
+            role="status"
+            className="mb-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-700"
+          >
+            <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+            <p className="leading-5">{success}</p>
           </div>
         )}
 
-        {/* Attendance summary */}
-        <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-          <SummaryCard
-            label="Total students"
-            value={students.length}
-            icon={<Users size={18} />}
-            color="slate"
-          />
+        {/* Student register */}
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
 
-          <SummaryCard
-            label="Present"
-            value={summary.present}
-            icon={<CheckCircle2 size={18} />}
-            color="emerald"
-          />
+          {/* Register header */}
+          <div className="border-b border-slate-200 px-4 py-4 sm:px-5">
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Student attendance register
+                  </h2>
 
-          <SummaryCard
-            label="Absent"
-            value={summary.absent}
-            icon={<AlertCircle size={18} />}
-            color="rose"
-          />
+                  <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
+                    {students.length} Students
+                  </span>
+                </div>
 
-          <SummaryCard
-            label="Late"
-            value={summary.late}
-            icon={<Clock3 size={18} />}
-            color="amber"
-          />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {selectedClass && selectedSection
+                    ? `${selectedClass.name} · ${selectedSection.name} · ${academicYear}`
+                    : "Select a class and section to view students."}
+                </p>
+              </div>
 
-          <SummaryCard
-            label="Excused"
-            value={summary.excused}
-            icon={<CheckCircle2 size={18} />}
-            color="blue"
-          />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadRegister}
+                  disabled={
+                    !sectionId ||
+                    loadingRegister ||
+                    loadingClasses
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={13}
+                    className={
+                      loadingRegister ? "animate-spin" : ""
+                    }
+                  />
+                  Refresh
+                </button>
 
-          <SummaryCard
-            label="Unmarked"
-            value={summary.unmarked}
-            icon={<ClipboardCheck size={18} />}
-            color="blue"
-          />
-        </section>
+                {students.length > 0 && canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => markAll("present")}
+                      disabled={saving}
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      All Present
+                    </button>
 
-        {/* Register */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
-            <div>
-              <h2 className="font-bold text-slate-900">
-                Student attendance register
-              </h2>
-
-              <p className="mt-1 text-xs text-slate-500">
-                {selectedClass && selectedSection
-                  ? `${selectedClass.name} · ${selectedSection.name} · ${academicYear}`
-                  : "Select a class and section to view students."}
-              </p>
+                    <button
+                      type="button"
+                      onClick={() => markAll("absent")}
+                      disabled={saving}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      All Absent
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
-            {students.length > 0 && canEdit && (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => markAll("present")}
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
-                >
-                  Mark all present
-                </button>
+            {/* Inline attendance statistics */}
+            {students.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-100 pt-3">
+                <CompactStat
+                  label="Present"
+                  value={summary.present}
+                  color="text-emerald-700"
+                />
 
-                <button
-                  type="button"
-                  onClick={() => markAll("absent")}
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
-                >
-                  Mark all absent
-                </button>
+                <CompactStat
+                  label="Absent"
+                  value={summary.absent}
+                  color="text-rose-700"
+                />
+
+                <CompactStat
+                  label="Late"
+                  value={summary.late}
+                  color="text-amber-700"
+                />
+
+                <CompactStat
+                  label="Excused"
+                  value={summary.excused}
+                  color="text-blue-700"
+                />
+
+                <CompactStat
+                  label="Unmarked"
+                  value={summary.unmarked}
+                  color="text-slate-600"
+                />
+
+                <div className="ml-auto text-xs font-bold text-slate-700">
+                  {markedCount}/{students.length} marked
+                </div>
               </div>
             )}
           </div>
 
+          {/* Loading */}
           {loadingClasses || loadingRegister ? (
-            <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-slate-500">
-              <Loader2 size={20} className="animate-spin text-blue-600" />
-              Loading attendance register...
+            <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 px-5 text-center">
+              <Loader2
+                size={24}
+                className="animate-spin text-blue-600"
+              />
+
+              <div>
+                <p className="text-sm font-semibold text-slate-800">
+                  Loading student register
+                </p>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Retrieving students and attendance records...
+                </p>
+              </div>
             </div>
           ) : !sectionId ? (
-            <div className="px-5 py-16 text-center">
-              <Users className="mx-auto mb-3 text-slate-300" size={38} />
-
-              <h3 className="font-semibold text-slate-800">
-                No class section available
-              </h3>
-
-              <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-                {role === "teacher"
-                  ? "No sections are assigned to your account for this academic year."
-                  : "Create an active class section before taking attendance."}
-              </p>
-            </div>
+            <EmptyState
+              icon={<Users size={27} />}
+              title="No class section available"
+              description={
+                role === "teacher"
+                  ? `No sections are assigned to your account for academic year ${academicYear}.`
+                  : "Create an active class section before taking attendance."
+              }
+            />
           ) : students.length === 0 ? (
-            <div className="px-5 py-16 text-center">
-              <Users className="mx-auto mb-3 text-slate-300" size={38} />
-
-              <h3 className="font-semibold text-slate-800">
-                No students enrolled
-              </h3>
-
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
-                There are currently no active students enrolled in this
-                section for {academicYear}. Add students and enroll them
-                before marking attendance.
-              </p>
-            </div>
+            <EmptyState
+              icon={<Users size={27} />}
+              title="No students enrolled"
+              description={`There are no active student enrollment records in this section for academic year ${academicYear}. Check the student's enrollment or promotion record, then refresh this register.`}
+            />
           ) : (
             <>
               {!canEdit && (
-                <div className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
-                  This attendance session has been submitted. Only
-                  administrators can correct submitted attendance.
+                <div className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium leading-5 text-amber-800">
+                  <AlertCircle
+                    size={15}
+                    className="mt-0.5 shrink-0"
+                  />
+
+                  <p>
+                    This attendance session has been submitted. Only
+                    administrators can correct submitted attendance.
+                  </p>
                 </div>
               )}
 
-              {/* Desktop table */}
+              {/* Desktop student table */}
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[850px] text-left">
-                  <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="px-5 py-4">Roll</th>
-                      <th className="px-5 py-4">Student</th>
-                      <th className="px-5 py-4">Admission no.</th>
-                      <th className="px-5 py-4">Attendance</th>
-                      <th className="px-5 py-4">Remarks</th>
+                  <thead className="bg-slate-50">
+                    <tr className="border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="w-20 px-4 py-3.5">Roll</th>
+                      <th className="px-4 py-3.5">Student name</th>
+                      <th className="w-40 px-4 py-3.5">
+                        Admission no.
+                      </th>
+                      <th className="px-4 py-3.5">
+                        Attendance status
+                      </th>
+                      <th className="w-48 px-4 py-3.5">Remarks</th>
                     </tr>
                   </thead>
 
                   <tbody className="divide-y divide-slate-100">
                     {students.map((student) => (
-                      <tr key={student.id} className="hover:bg-slate-50/70">
-                        <td className="px-5 py-4 text-sm font-semibold text-slate-700">
-                          {student.rollNumber ?? "—"}
+                      <tr
+                        key={student.id}
+                        className="transition hover:bg-slate-50/70"
+                      >
+                        <td className="px-4 py-3">
+                          <span className="inline-flex min-w-8 items-center justify-center rounded-md bg-slate-100 px-2 py-1.5 text-xs font-bold tabular-nums text-slate-700">
+                            {student.rollNumber ?? "—"}
+                          </span>
                         </td>
 
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-3">
                           <p className="text-sm font-semibold text-slate-800">
                             {student.firstName} {student.lastName}
                           </p>
                         </td>
 
-                        <td className="px-5 py-4 text-xs text-slate-500">
-                          {student.admissionNumber}
+                        <td className="px-4 py-3 text-xs font-medium text-slate-500">
+                          {student.admissionNumber || "—"}
                         </td>
 
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-3">
                           <StatusButtons
                             value={student.attendanceStatus}
                             disabled={!canEdit || saving}
@@ -878,7 +1159,7 @@ export default function AttendancePage() {
                           />
                         </td>
 
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-3">
                           <input
                             type="text"
                             maxLength={500}
@@ -889,8 +1170,8 @@ export default function AttendancePage() {
                                 remarks: event.target.value,
                               })
                             }
-                            placeholder="Optional"
-                            className="w-36 rounded-lg border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-blue-500 disabled:bg-slate-100"
+                            placeholder="Optional remarks"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 disabled:bg-slate-100"
                           />
                         </td>
                       </tr>
@@ -900,34 +1181,35 @@ export default function AttendancePage() {
               </div>
 
               {/* Mobile student cards */}
-              <div className="space-y-3 p-3 md:hidden">
+              <div className="space-y-2.5 p-3 md:hidden">
                 {students.map((student) => (
                   <div
                     key={student.id}
-                    className="rounded-xl border border-slate-200 p-3.5"
+                    className="rounded-xl border border-slate-200 bg-white p-3.5"
                   >
                     <div className="mb-3 flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-bold text-slate-800">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900">
                           {student.firstName} {student.lastName}
                         </p>
 
                         <p className="mt-1 text-[11px] text-slate-500">
-                          Roll: {student.rollNumber ?? "—"} ·{" "}
-                          {student.admissionNumber}
+                          Roll: {student.rollNumber ?? "—"} · Admission:{" "}
+                          {student.admissionNumber || "—"}
                         </p>
                       </div>
 
                       {student.attendanceStatus ? (
                         <span
-                          className={`rounded-lg border px-2 py-1 text-[10px] font-bold ${
-                            statusStyles[student.attendanceStatus]
+                          className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-bold ${
+                            statusStyles[student.attendanceStatus] ||
+                            "border-slate-200 bg-slate-50 text-slate-600"
                           }`}
                         >
                           {student.attendanceStatus.toUpperCase()}
                         </span>
                       ) : (
-                        <span className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">
+                        <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-500">
                           UNMARKED
                         </span>
                       )}
@@ -954,7 +1236,7 @@ export default function AttendancePage() {
                         })
                       }
                       placeholder="Remarks (optional)"
-                      className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs outline-none focus:border-blue-500 disabled:bg-slate-100"
+                      className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs outline-none transition placeholder:text-slate-400 focus:border-blue-500 disabled:bg-slate-100"
                     />
                   </div>
                 ))}
@@ -962,104 +1244,153 @@ export default function AttendancePage() {
             </>
           )}
 
-          {/* Footer actions */}
+          {/* Compact attendance actions */}
           {students.length > 0 && (
-            <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-              <div className="text-xs text-slate-500">
-                {markedCount} of {students.length} students marked
+            <div className="border-t border-slate-200 bg-slate-50 px-4 py-3.5 sm:px-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-bold text-slate-800">
+                      {markedCount} of {students.length} marked
+                    </span>
 
-                {attendanceSession?.status === "submitted" &&
-                  " · Submitted session"}
-              </div>
+                    {summary.unmarked > 0 && (
+                      <span className="text-slate-500">
+                        · {summary.unmarked} remaining
+                      </span>
+                    )}
 
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => handleSave("save")}
-                  disabled={
-                    saving ||
-                    !canEdit ||
-                    markedCount === 0 ||
-                    !isValidAcademicYear(academicYear)
-                  }
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {saving ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <Save size={16} />
-                  )}
+                    {attendanceSession?.status === "submitted" && (
+                      <span className="text-emerald-700">
+                        · Submitted
+                      </span>
+                    )}
+                  </div>
 
-                  Save draft
-                </button>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 sm:max-w-[220px]">
+                    <div
+                      className="h-full rounded-full bg-blue-600 transition-all"
+                      style={{
+                        width: `${
+                          students.length > 0
+                            ? (markedCount / students.length) * 100
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleSave("submit")}
-                  disabled={
-                    saving ||
-                    !canEdit ||
-                    summary.unmarked > 0 ||
-                    students.length === 0 ||
-                    !isValidAcademicYear(academicYear)
-                  }
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {saving ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <Check size={17} />
-                  )}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => handleSave("save")}
+                    disabled={
+                      saving ||
+                      !canEdit ||
+                      markedCount === 0 ||
+                      !validYear ||
+                      !dateMatchesYear
+                    }
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving ? (
+                      <Loader2
+                        size={15}
+                        className="animate-spin"
+                      />
+                    ) : (
+                      <Save size={15} />
+                    )}
 
-                  Submit attendance
-                </button>
+                    Save draft
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSave("submit")}
+                    disabled={
+                      saving ||
+                      !canEdit ||
+                      summary.unmarked > 0 ||
+                      students.length === 0 ||
+                      !validYear ||
+                      !dateMatchesYear
+                    }
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving ? (
+                      <Loader2
+                        size={15}
+                        className="animate-spin"
+                      />
+                    ) : (
+                      <Check size={15} />
+                    )}
+
+                    Submit attendance
+                  </button>
+                </div>
               </div>
             </div>
           )}
         </section>
+
+        <p className="mt-4 text-center text-[10px] text-slate-400">
+          EduManage School ERP
+        </p>
       </div>
     </main>
   );
 }
 
-function SummaryCard({ label, value, icon, color }) {
-  const colors = {
-    slate: "bg-slate-100 text-slate-600",
-    emerald: "bg-emerald-50 text-emerald-600",
-    rose: "bg-rose-50 text-rose-600",
-    amber: "bg-amber-50 text-amber-600",
-    blue: "bg-blue-50 text-blue-600",
-  };
+/* -------------------------------------------------------------------------- */
+/* Small inline statistic                                                     */
+/* -------------------------------------------------------------------------- */
 
+function CompactStat({ label, value, color }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div
-        className={`mb-3 flex h-9 w-9 items-center justify-center rounded-xl ${colors[color]}`}
-      >
+    <div className="flex items-center gap-1.5 text-xs">
+      <span className={`font-bold tabular-nums ${color}`}>
+        {value}
+      </span>
+
+      <span className="text-slate-500">{label}</span>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Empty state                                                                */
+/* -------------------------------------------------------------------------- */
+
+function EmptyState({ icon, title, description }) {
+  return (
+    <div className="flex min-h-[210px] flex-col items-center justify-center px-5 py-10 text-center">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
         {icon}
       </div>
 
-      <p className="text-xs font-medium text-slate-500">{label}</p>
+      <h3 className="text-sm font-bold text-slate-800">
+        {title}
+      </h3>
 
-      <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
-        {value}
+      <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-slate-500">
+        {description}
       </p>
     </div>
   );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Attendance status buttons                                                  */
+/* -------------------------------------------------------------------------- */
 
 function StatusButtons({ value, disabled, onChange }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {statusOptions.map((option) => {
         const selected = value === option.value;
-
-        const selectedStyles = {
-          present: "border-emerald-600 bg-emerald-600 text-white",
-          absent: "border-rose-600 bg-rose-600 text-white",
-          late: "border-amber-500 bg-amber-500 text-white",
-          excused: "border-blue-600 bg-blue-600 text-white",
-        };
 
         return (
           <button
@@ -1068,11 +1399,12 @@ function StatusButtons({ value, disabled, onChange }) {
             disabled={disabled}
             onClick={() => onChange(option.value)}
             title={option.label}
+            aria-label={option.label}
             aria-pressed={selected}
-            className={`rounded-lg border px-2.5 py-2 text-[10px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 ${
+            className={`rounded-md border px-2.5 py-1.5 text-[10px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
               selected
-                ? selectedStyles[option.value]
-                : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                ? selectedStatusStyles[option.value]
+                : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50"
             }`}
           >
             {option.short}
