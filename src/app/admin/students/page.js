@@ -106,21 +106,6 @@ function getStatusStyle(status) {
   return styles[status] || "bg-slate-100 text-slate-600 ring-slate-500/20";
 }
 
-function formatDate(dateString) {
-  if (!dateString) return "—";
-
-  const date = new Date(dateString);
-
-  if (Number.isNaN(date.getTime())) return "—";
-
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "Asia/Dhaka",
-  }).format(date);
-}
-
 function calculateAge(dateOfBirth) {
   if (!dateOfBirth) return "";
 
@@ -145,19 +130,6 @@ function calculateAge(dateOfBirth) {
   return age;
 }
 
-/**
- * Supports both API pagination formats:
- *
- * {
- *   page, limit, total, totalPages
- * }
- *
- * and:
- *
- * {
- *   page, limit, totalItems, totalPages, startItem, endItem
- * }
- */
 function normalizePagination(pagination = {}, currentPage = 1) {
   const page = Math.max(
     1,
@@ -396,8 +368,6 @@ export default function StudentsPage() {
           params.set("status", status);
         }
 
-        // IMPORTANT:
-        // Send academicYear for every role when selected.
         if (academicYear) {
           params.set("academicYear", academicYear);
         }
@@ -453,7 +423,7 @@ export default function StudentsPage() {
     refreshKey,
   ]);
 
-  // Load active classes and sections.
+  // Load active classes and sections for new registrations.
   useEffect(() => {
     if (!session?.user || sessionPending || isStudent) {
       return;
@@ -568,6 +538,7 @@ export default function StudentsPage() {
     setEditingStudentId(null);
   }
 
+  // Load student information for profile editing.
   async function handleEditStudent(studentId) {
     try {
       setFormError("");
@@ -592,18 +563,12 @@ export default function StudentsPage() {
         student,
         guardian,
         address,
-        enrollments,
         emergencyContacts,
       } = result.data;
 
-      const enrollment =
-        enrollments?.find((item) => item.isActive) ||
-        enrollments?.[0];
-
-      if (!student || !enrollment) {
-        throw new Error(
-          "Student information or academic enrollment was not found."
-        );
+      // An enrollment is NOT required to edit a student profile.
+      if (!student) {
+        throw new Error("Student information was not found.");
       }
 
       setForm({
@@ -644,10 +609,10 @@ export default function StudentsPage() {
         admissionDate: student.admissionDate
           ? String(student.admissionDate).slice(0, 10)
           : "",
-        academicYear: enrollment.academicYear || "",
-        classId: enrollment.classId || "",
-        classSectionId: enrollment.classSectionId || "",
-        rollNumber: enrollment.rollNumber || "",
+        academicYear: "",
+        classId: "",
+        classSectionId: "",
+        rollNumber: "",
         status: student.status || "active",
 
         emergencyContacts: emergencyContacts?.length
@@ -672,11 +637,14 @@ export default function StudentsPage() {
     }
   }
 
+  // Register a new student or update an existing student profile.
   async function handleRegister(event) {
     event.preventDefault();
 
     setFormError("");
     setSuccessMessage("");
+
+    const isEditing = Boolean(editingStudentId);
 
     if (!form.admissionNumber.trim() || !form.firstName.trim()) {
       setFormError(
@@ -685,21 +653,27 @@ export default function StudentsPage() {
       return;
     }
 
-    if (!form.admissionDate || !form.academicYear.trim()) {
-      setFormError(
-        "Admission date and academic year are required."
-      );
+    if (!form.admissionDate) {
+      setFormError("Admission date is required.");
       return;
     }
 
-    if (!form.classId || !form.classSectionId) {
-      setFormError("Please select a class and section.");
-      return;
-    }
+    // Academic placement is required only for new registrations.
+    if (!isEditing) {
+      if (!form.academicYear.trim()) {
+        setFormError("Academic year is required.");
+        return;
+      }
 
-    if (!form.rollNumber.trim()) {
-      setFormError("Please enter the student's roll number.");
-      return;
+      if (!form.classId || !form.classSectionId) {
+        setFormError("Please select a class and section.");
+        return;
+      }
+
+      if (!form.rollNumber.trim()) {
+        setFormError("Please enter the student's roll number.");
+        return;
+      }
     }
 
     if (
@@ -741,19 +715,29 @@ export default function StudentsPage() {
         lastName: form.lastName.trim(),
         email: form.email.trim(),
         phone: form.phone.trim(),
-        academicYear: form.academicYear.trim(),
-        rollNumber: form.rollNumber.trim(),
         emergencyContacts: validEmergencyContacts,
       };
 
-      const wasEditing = Boolean(editingStudentId);
+      // Only registration creates an academic enrollment.
+      if (!isEditing) {
+        payload.academicYear = form.academicYear.trim();
+        payload.classId = form.classId;
+        payload.classSectionId = form.classSectionId;
+        payload.rollNumber = form.rollNumber.trim();
+      } else {
+        // Explicitly remove academic placement from profile updates.
+        delete payload.academicYear;
+        delete payload.classId;
+        delete payload.classSectionId;
+        delete payload.rollNumber;
+      }
 
       const response = await fetch(
-        editingStudentId
+        isEditing
           ? `/api/students/${editingStudentId}`
           : "/api/students",
         {
-          method: editingStudentId ? "PUT" : "POST",
+          method: isEditing ? "PUT" : "POST",
           headers: {
             "Content-Type": "application/json",
           },
@@ -774,7 +758,7 @@ export default function StudentsPage() {
         .join(" ");
 
       setSuccessMessage(
-        wasEditing
+        isEditing
           ? `Student ${savedName} updated successfully.`
           : `Student ${savedName} registered successfully.`
       );
@@ -786,7 +770,9 @@ export default function StudentsPage() {
       setPage(1);
       setRefreshKey((previous) => previous + 1);
     } catch (err) {
-      setFormError(err.message || "Unable to register student.");
+      setFormError(
+        err.message || "Unable to save student information."
+      );
     } finally {
       setSaving(false);
     }
@@ -801,7 +787,6 @@ export default function StudentsPage() {
   }
 
   function changeAcademicYear(value) {
-    // Teachers must always have a selected academic year.
     if (isTeacher && !value) {
       return;
     }
@@ -922,7 +907,7 @@ export default function StudentsPage() {
         </div>
       )}
 
-      {/* Registration form */}
+      {/* Registration and profile editing form */}
       {showForm && canCreate && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-100 px-5 py-4 sm:px-6">
@@ -933,8 +918,9 @@ export default function StudentsPage() {
             </h2>
 
             <p className="mt-1 text-xs text-slate-500">
-              Complete the student's personal, family, address and
-              academic information.
+              {editingStudentId
+                ? "Update the student's personal, family, address and emergency contact information."
+                : "Complete the student's personal, family, address and academic information."}
             </p>
           </div>
 
@@ -1101,11 +1087,19 @@ export default function StudentsPage() {
             <section>
               <SectionHeading
                 icon={GraduationCap}
-                title="Admission & Academic Information"
-                description="Assign the student to an academic year, class and section."
+                title={
+                  editingStudentId
+                    ? "Admission Information"
+                    : "Admission & Academic Information"
+                }
+                description={
+                  editingStudentId
+                    ? "Update the student's admission date and status. Academic placement is managed separately."
+                    : "Assign the student to an academic year, class and section."
+                }
               />
 
-              {classesError && (
+              {!editingStudentId && classesError && (
                 <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
                   {classesError}
                 </p>
@@ -1121,67 +1115,6 @@ export default function StudentsPage() {
                   required
                 />
 
-                <FormField
-                  label="Academic Year"
-                  name="academicYear"
-                  value={form.academicYear}
-                  onChange={handleFormChange}
-                  placeholder="e.g. 2026"
-                  required
-                  maxLength={4}
-                />
-
-                <FormSelect
-                  label="Class"
-                  name="classId"
-                  value={form.classId}
-                  onChange={(event) => {
-                    const selectedClassId = event.target.value;
-
-                    setForm((previous) => ({
-                      ...previous,
-                      classId: selectedClassId,
-                      classSectionId: "",
-                    }));
-                  }}
-                  options={classes.map((schoolClass) => ({
-                    value: schoolClass.id,
-                    label: schoolClass.name,
-                  }))}
-                  placeholder={
-                    classesLoading ? "Loading classes..." : "Select class"
-                  }
-                  disabled={classesLoading}
-                  required
-                />
-
-                <FormSelect
-                  label="Section / Group"
-                  name="classSectionId"
-                  value={form.classSectionId}
-                  onChange={handleFormChange}
-                  options={availableSections.map((section) => ({
-                    value: section.id,
-                    label: section.name,
-                  }))}
-                  placeholder="Select section"
-                  disabled={
-                    !form.classId ||
-                    availableSections.length === 0
-                  }
-                  required
-                />
-
-                <FormField
-                  label="Roll Number"
-                  name="rollNumber"
-                  value={form.rollNumber}
-                  onChange={handleFormChange}
-                  placeholder="Enter roll number"
-                  required
-                  maxLength={20}
-                />
-
                 {editingStudentId && (
                   <FormSelect
                     label="Student Status"
@@ -1195,6 +1128,73 @@ export default function StudentsPage() {
                       { value: "transferred", label: "Transferred" },
                     ]}
                   />
+                )}
+
+                {!editingStudentId && (
+                  <>
+                    <FormField
+                      label="Academic Year"
+                      name="academicYear"
+                      value={form.academicYear}
+                      onChange={handleFormChange}
+                      placeholder="e.g. 2026"
+                      required
+                      maxLength={4}
+                    />
+
+                    <FormSelect
+                      label="Class"
+                      name="classId"
+                      value={form.classId}
+                      onChange={(event) => {
+                        const selectedClassId = event.target.value;
+
+                        setForm((previous) => ({
+                          ...previous,
+                          classId: selectedClassId,
+                          classSectionId: "",
+                        }));
+                      }}
+                      options={classes.map((schoolClass) => ({
+                        value: schoolClass.id,
+                        label: schoolClass.name,
+                      }))}
+                      placeholder={
+                        classesLoading
+                          ? "Loading classes..."
+                          : "Select class"
+                      }
+                      disabled={classesLoading}
+                      required
+                    />
+
+                    <FormSelect
+                      label="Section / Group"
+                      name="classSectionId"
+                      value={form.classSectionId}
+                      onChange={handleFormChange}
+                      options={availableSections.map((section) => ({
+                        value: section.id,
+                        label: section.name,
+                      }))}
+                      placeholder="Select section"
+                      disabled={
+                        !form.classId ||
+                        availableSections.length === 0
+                      }
+                      required
+                    />
+
+                    <FormField
+                      label="Roll Number"
+                      name="rollNumber"
+                      value={form.rollNumber}
+                      onChange={handleFormChange}
+                      placeholder="Enter roll number"
+                      required
+                      maxLength={20}
+                    />
+                  </>
                 )}
               </div>
             </section>
@@ -1658,7 +1658,6 @@ export default function StudentsPage() {
           </div>
         )}
 
-        {/* Loading */}
         {loading ? (
           <div className="flex min-h-[240px] flex-col items-center justify-center gap-3">
             <Loader2

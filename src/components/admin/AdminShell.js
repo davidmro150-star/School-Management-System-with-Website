@@ -57,6 +57,11 @@ const navigationByRole = {
       title: "PEOPLE MANAGEMENT",
       items: [
         { label: "Students", href: "/admin/students", icon: Users },
+        {
+          label: "Student Enrollment",
+          href: "/admin/enrollments",
+          icon: UserPlus,
+        },
         { label: "Admissions", icon: UserPlus },
         {
           label: "Teachers & Staff",
@@ -73,7 +78,11 @@ const navigationByRole = {
     {
       title: "ACADEMICS",
       items: [
-       { label: "Classes & Sections", href: "/admin/classes", icon: School },
+        {
+          label: "Classes & Sections",
+          href: "/admin/classes",
+          icon: School,
+        },
         {
           label: "Subjects",
           href: "/admin/subjects",
@@ -99,17 +108,17 @@ const navigationByRole = {
           href: "/admin/attendance",
           icon: ClipboardCheck,
         },
-      {
-  label: "Examinations",
-  href: "/admin/examinations",
-  icon: FileText,
-},
+        {
+          label: "Examinations",
+          href: "/admin/examinations",
+          icon: FileText,
+        },
         { label: "Results & Grades", icon: Receipt },
         {
-    label: "Class Routine",
-    href: "/admin/class-routine",
-    icon: CalendarDays,
-    },
+          label: "Class Routine",
+          href: "/admin/class-routine",
+          icon: CalendarDays,
+        },
       ],
     },
     {
@@ -149,6 +158,11 @@ const navigationByRole = {
       title: "PEOPLE MANAGEMENT",
       items: [
         { label: "Students", href: "/admin/students", icon: Users },
+        {
+          label: "Student Enrollment",
+          href: "/admin/enrollments",
+          icon: UserPlus,
+        },
         { label: "Admissions", icon: UserPlus },
         {
           label: "Teachers & Staff",
@@ -160,7 +174,11 @@ const navigationByRole = {
     {
       title: "ACADEMICS",
       items: [
-     { label: "Classes & Sections", href: "/admin/classes", icon: School },
+        {
+          label: "Classes & Sections",
+          href: "/admin/classes",
+          icon: School,
+        },
         {
           label: "Subjects",
           href: "/admin/subjects",
@@ -187,16 +205,16 @@ const navigationByRole = {
           icon: ClipboardCheck,
         },
         {
-  label: "Examinations",
-  href: "/admin/examinations",
-  icon: FileText,
-},
+          label: "Examinations",
+          href: "/admin/examinations",
+          icon: FileText,
+        },
         { label: "Results & Grades", icon: Receipt },
         {
-      label: "Class Routine",
-     href: "/admin/class-routine",
-      icon: CalendarDays,
-       },
+          label: "Class Routine",
+          href: "/admin/class-routine",
+          icon: CalendarDays,
+        },
       ],
     },
     {
@@ -289,7 +307,9 @@ const navigationByRole = {
     },
     {
       title: "STUDENT RECORDS",
-      items: [{ label: "Students", href: "/admin/students", icon: Users }],
+      items: [
+        { label: "Students", href: "/admin/students", icon: Users },
+      ],
     },
     {
       title: "ACCOUNTS & FINANCE",
@@ -508,27 +528,35 @@ export default function AdminShell({ children }) {
         ? "Students"
         : pathname.startsWith("/admin/students/")
           ? "Student Details"
-          : pathname === "/admin/attendance"
-            ? "Attendance"
-            : pathname === "/admin/subjects"
-              ? "Subject Management"
-              : pathname.startsWith("/admin/subjects/")
-                ? "Subject Management"
-               : pathname.startsWith("/admin/examinations")
-  ? "Examinations"
-  : pathname.startsWith("/admin/class-periods")
-    ? "Period Management"
-                  : pathname.startsWith("/admin/class-routine")
-                    ? "Class Routine"
-                    : pathname.startsWith("/admin/teacher-subject-assignments")
-                      ? "Teacher Subject Assignments"
-                      : pathname.startsWith("/admin/teacher-assignments")
-                        ? "Teacher Class Assignments"
-                        : pathname.startsWith("/admin/teachers")
-                          ? "Teacher Management"
-                          : pathname.startsWith("/admin/users")
-                            ? "User Management"
-                            : "School Workspace";
+          : pathname === "/admin/enrollments"
+            ? "Student Enrollment"
+            : pathname.startsWith("/admin/enrollments/")
+              ? "Enrollment Details"
+              : pathname === "/admin/attendance"
+                ? "Attendance"
+                : pathname === "/admin/subjects"
+                  ? "Subject Management"
+                  : pathname.startsWith("/admin/subjects/")
+                    ? "Subject Management"
+                    : pathname.startsWith("/admin/examinations")
+                      ? "Examinations"
+                      : pathname.startsWith("/admin/class-periods")
+                        ? "Period Management"
+                        : pathname.startsWith("/admin/class-routine")
+                          ? "Class Routine"
+                          : pathname.startsWith(
+                              "/admin/teacher-subject-assignments"
+                            )
+                            ? "Teacher Subject Assignments"
+                            : pathname.startsWith(
+                                "/admin/teacher-assignments"
+                              )
+                              ? "Teacher Class Assignments"
+                              : pathname.startsWith("/admin/teachers")
+                                ? "Teacher Management"
+                                : pathname.startsWith("/admin/users")
+                                  ? "User Management"
+                                  : "School Workspace";
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] text-slate-800">

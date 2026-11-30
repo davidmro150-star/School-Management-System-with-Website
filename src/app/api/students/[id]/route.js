@@ -75,14 +75,20 @@ export async function GET(request, { params }) {
 
     if (!id) {
       return Response.json(
-        { success: false, message: "Student ID is required." },
+        {
+          success: false,
+          message: "Student ID is required.",
+        },
         { status: 400 }
       );
     }
 
     if (user.role === "student") {
       return Response.json(
-        { success: false, message: "Access denied." },
+        {
+          success: false,
+          message: "Access denied.",
+        },
         { status: 403 }
       );
     }
@@ -101,7 +107,10 @@ export async function GET(request, { params }) {
 
     if (!student) {
       return Response.json(
-        { success: false, message: "Student not found." },
+        {
+          success: false,
+          message: "Student not found.",
+        },
         { status: 404 }
       );
     }
@@ -252,7 +261,7 @@ export async function GET(request, { params }) {
 }
 
 // =====================================================
-// PUT: UPDATE COMPLETE STUDENT INFORMATION
+// PUT: UPDATE STUDENT PROFILE ONLY
 // =====================================================
 
 export async function PUT(request, { params }) {
@@ -285,7 +294,10 @@ export async function PUT(request, { params }) {
 
     if (!id) {
       return Response.json(
-        { success: false, message: "Student ID is required." },
+        {
+          success: false,
+          message: "Student ID is required.",
+        },
         { status: 400 }
       );
     }
@@ -298,7 +310,10 @@ export async function PUT(request, { params }) {
       body = await request.json();
     } catch {
       return Response.json(
-        { success: false, message: "Invalid JSON request." },
+        {
+          success: false,
+          message: "Invalid JSON request.",
+        },
         { status: 400 }
       );
     }
@@ -309,7 +324,10 @@ export async function PUT(request, { params }) {
       Array.isArray(body)
     ) {
       return Response.json(
-        { success: false, message: "Invalid request data." },
+        {
+          success: false,
+          message: "Invalid request data.",
+        },
         { status: 400 }
       );
     }
@@ -346,17 +364,7 @@ export async function PUT(request, { params }) {
         ? null
         : getString(body.status);
 
-    // 4. ACADEMIC INFORMATION
-
-    const classId = getString(body.classId);
-    const classSectionId = getString(
-      body.classSectionId
-    );
-
-    const academicYear = getString(body.academicYear);
-    const rollNumber = getString(body.rollNumber);
-
-    // 5. GUARDIAN INFORMATION
+    // 4. GUARDIAN INFORMATION
 
     const guardianData = {
       fatherName: optionalString(body.fatherName),
@@ -378,7 +386,7 @@ export async function PUT(request, { params }) {
       guardianPhone: optionalString(body.guardianPhone),
     };
 
-    // 6. ADDRESS INFORMATION
+    // 5. ADDRESS INFORMATION
 
     const addressData = {
       village: optionalString(body.village),
@@ -395,7 +403,7 @@ export async function PUT(request, { params }) {
       ),
     };
 
-    // 7. EMERGENCY CONTACTS
+    // 6. EMERGENCY CONTACTS
 
     if (
       body.emergencyContacts !== undefined &&
@@ -489,22 +497,18 @@ export async function PUT(request, { params }) {
       );
     }
 
-    // 8. REQUIRED FIELD VALIDATION
+    // 7. REQUIRED FIELD VALIDATION
 
     if (
       !admissionNumber ||
       !firstName ||
-      !admissionDate ||
-      !academicYear ||
-      !classId ||
-      !classSectionId ||
-      !rollNumber
+      !admissionDate
     ) {
       return Response.json(
         {
           success: false,
           message:
-            "Admission number, first name, admission date, academic year, class, section and roll number are required.",
+            "Admission number, first name and admission date are required.",
         },
         { status: 400 }
       );
@@ -523,16 +527,6 @@ export async function PUT(request, { params }) {
       );
     }
 
-    if (!/^\d{4}(-\d{4})?$/.test(academicYear)) {
-      return Response.json(
-        {
-          success: false,
-          message: "Please provide a valid academic year.",
-        },
-        { status: 400 }
-      );
-    }
-
     if (
       status &&
       !["active", "inactive", "graduated"].includes(status)
@@ -546,7 +540,7 @@ export async function PUT(request, { params }) {
       );
     }
 
-    // 9. FIELD LENGTH VALIDATION
+    // 8. FIELD LENGTH VALIDATION
 
     const lengthChecks = [
       [admissionNumber, 50],
@@ -559,8 +553,6 @@ export async function PUT(request, { params }) {
       [religion, 50],
       [previousSchool, 200],
       [previousClass, 50],
-      [rollNumber, 30],
-      [academicYear, 20],
     ];
 
     if (
@@ -583,12 +575,15 @@ export async function PUT(request, { params }) {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     ) {
       return Response.json(
-        { success: false, message: "Invalid email address." },
+        {
+          success: false,
+          message: "Invalid email address.",
+        },
         { status: 400 }
       );
     }
 
-    // 10. CHECK EXISTING STUDENT
+    // 9. CHECK EXISTING STUDENT
 
     const [existingStudent] = await db
       .select({ id: students.id })
@@ -603,12 +598,15 @@ export async function PUT(request, { params }) {
 
     if (!existingStudent) {
       return Response.json(
-        { success: false, message: "Student not found." },
+        {
+          success: false,
+          message: "Student not found.",
+        },
         { status: 404 }
       );
     }
 
-    // 11. CHECK DUPLICATE ADMISSION NUMBER
+    // 10. CHECK DUPLICATE ADMISSION NUMBER
 
     const [duplicateAdmission] = await db
       .select({ id: students.id })
@@ -632,86 +630,11 @@ export async function PUT(request, { params }) {
       );
     }
 
-    // 12. VALIDATE CLASS AND SECTION
-
-    const [selectedSection] = await db
-      .select({
-        sectionId: classSections.id,
-        sectionName: classSections.name,
-        classId: schoolClasses.id,
-        className: schoolClasses.name,
-      })
-      .from(classSections)
-      .innerJoin(
-        schoolClasses,
-        eq(
-          schoolClasses.id,
-          classSections.classId
-        )
-      )
-      .where(
-        and(
-          eq(classSections.id, classSectionId),
-          eq(classSections.classId, classId),
-          eq(classSections.isActive, true),
-          eq(schoolClasses.isActive, true)
-        )
-      )
-      .limit(1);
-
-    if (
-      !selectedSection ||
-      !/^Class (6|7|8|9|10)$/.test(
-        selectedSection.className
-      )
-    ) {
-      return Response.json(
-        {
-          success: false,
-          message:
-            "Please select a valid active class and section.",
-        },
-        { status: 400 }
-      );
-    }
-
-    // 13. CHECK DUPLICATE ROLL NUMBER
-
-    const [duplicateRoll] = await db
-      .select({ id: studentEnrollments.id })
-      .from(studentEnrollments)
-      .where(
-        and(
-          eq(
-            studentEnrollments.classSectionId,
-            classSectionId
-          ),
-          eq(
-            studentEnrollments.academicYear,
-            academicYear
-          ),
-          eq(
-            studentEnrollments.rollNumber,
-            rollNumber
-          ),
-          ne(studentEnrollments.studentId, id),
-          eq(studentEnrollments.isActive, true)
-        )
-      )
-      .limit(1);
-
-    if (duplicateRoll) {
-      return Response.json(
-        {
-          success: false,
-          message:
-            "This roll number is already assigned in the selected section and academic year.",
-        },
-        { status: 409 }
-      );
-    }
-
-    // 14. UPDATE EVERYTHING IN ONE TRANSACTION
+    // 11. UPDATE PROFILE IN ONE TRANSACTION
+    //
+    // IMPORTANT:
+    // This transaction does not modify studentEnrollments.
+    // Enrollment history is managed separately.
 
     await db.transaction(async (tx) => {
       const studentUpdate = {
@@ -810,67 +733,7 @@ export async function PUT(request, { params }) {
           );
       }
 
-      // Academic enrollment.
-      // Preserve enrollments from other academic years.
-
-      const [existingEnrollment] = await tx
-        .select({ id: studentEnrollments.id })
-        .from(studentEnrollments)
-        .where(
-          and(
-            eq(studentEnrollments.studentId, id),
-            eq(
-              studentEnrollments.academicYear,
-              academicYear
-            )
-          )
-        )
-        .limit(1);
-
-      // Deactivate only this student's enrollment
-      // for the selected academic year.
-      await tx
-        .update(studentEnrollments)
-        .set({
-          isActive: false,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(studentEnrollments.studentId, id),
-            eq(
-              studentEnrollments.academicYear,
-              academicYear
-            )
-          )
-        );
-
-      if (existingEnrollment) {
-        await tx
-          .update(studentEnrollments)
-          .set({
-            classSectionId,
-            rollNumber,
-            isActive: true,
-            updatedAt: new Date(),
-          })
-          .where(
-            eq(
-              studentEnrollments.id,
-              existingEnrollment.id
-            )
-          );
-      } else {
-        await tx.insert(studentEnrollments).values({
-          studentId: id,
-          classSectionId,
-          academicYear,
-          rollNumber,
-          isActive: true,
-        });
-      }
-
-      // Replace emergency contacts when supplied.
+      // Replace emergency contacts only when supplied.
 
       if (body.emergencyContacts !== undefined) {
         await tx
@@ -894,7 +757,7 @@ export async function PUT(request, { params }) {
 
     return Response.json({
       success: true,
-      message: "Student information updated successfully.",
+      message: "Student profile updated successfully.",
     });
   } catch (error) {
     console.error("Student update error:", error);
@@ -904,7 +767,7 @@ export async function PUT(request, { params }) {
         {
           success: false,
           message:
-            "A duplicate admission number, academic enrollment or roll number already exists.",
+            "This admission number is already in use.",
         },
         { status: 409 }
       );

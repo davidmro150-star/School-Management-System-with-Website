@@ -19,7 +19,12 @@ const statement = {
     "deactivate",
   ],
 
+  // Student profile management.
   students: ["create", "read", "update", "delete", "export", "promote"],
+
+  // Student enrollment, transfer, and promotion management.
+  enrollments: ["create", "read", "transfer", "promote"],
+
   guardians: ["create", "read", "update", "delete"],
   admissions: ["create", "read", "update", "approve", "reject"],
   staff: ["create", "read", "update", "delete"],
@@ -62,10 +67,15 @@ export const rolePermissionMap = {
   // 2. Principal: School administration and academic management.
   principal: {
     dashboard: ["read"],
+
     students: ["create", "read", "update", "export"],
+
+    enrollments: ["create", "read", "transfer", "promote"],
+
     guardians: ["read"],
     admissions: ["read", "approve", "reject"],
     staff: ["create", "read", "update", "delete"],
+
     academics: [
       "create",
       "read",
@@ -73,6 +83,7 @@ export const rolePermissionMap = {
       "assign",
       "manage",
     ],
+
     attendance: ["mark", "read", "correct", "export"],
     fees: ["read"],
     examinations: ["create", "read", "update", "publish"],
