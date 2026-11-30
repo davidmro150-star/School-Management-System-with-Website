@@ -7,24 +7,29 @@ import { requirePermission } from "@/lib/auth/require-permission";
 
 export const runtime = "nodejs";
 
+const allowedManagementRoles = ["superAdmin", "principal"];
+
+function validUUID(value) {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      value
+    )
+  );
+}
+
 // GET: Retrieve classes and their sections.
 export async function GET(request) {
   try {
-    const access = await requirePermission(
-      request,
-      "academics",
-      "read"
-    );
+    const access = await requirePermission(request, "academics", "read");
 
-    if (!access.authorized) {
-      return access.response;
-    }
+    if (!access.authorized) return access.response;
 
     if (
-  !["superAdmin", "principal", "teacher", "accountant"].includes(
-    access.user.role
-  )
-) {
+      !["superAdmin", "principal", "teacher", "accountant"].includes(
+        access.user.role
+      )
+    ) {
       return Response.json(
         {
           success: false,
@@ -98,17 +103,11 @@ export async function GET(request) {
 // POST: Create a class.
 export async function POST(request) {
   try {
-    const access = await requirePermission(
-      request,
-      "academics",
-      "create"
-    );
+    const access = await requirePermission(request, "academics", "create");
 
-    if (!access.authorized) {
-      return access.response;
-    }
+    if (!access.authorized) return access.response;
 
-    if (!["superAdmin", "principal"].includes(access.user.role)) {
+    if (!allowedManagementRoles.includes(access.user.role)) {
       return Response.json(
         {
           success: false,
@@ -173,6 +172,134 @@ export async function POST(request) {
       {
         success: false,
         message: "Unable to create class.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+// PATCH: Rename a class or activate/deactivate it.
+export async function PATCH(request) {
+  try {
+    const access = await requirePermission(request, "academics", "update");
+
+    if (!access.authorized) return access.response;
+
+    if (!allowedManagementRoles.includes(access.user.role)) {
+      return Response.json(
+        {
+          success: false,
+          message: "You do not have permission to update classes.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const classId = body?.classId;
+
+    if (!validUUID(classId)) {
+      return Response.json(
+        {
+          success: false,
+          message: "A valid class ID is required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const updates = {
+      updatedAt: new Date(),
+    };
+
+    if (body.name !== undefined) {
+      if (typeof body.name !== "string") {
+        return Response.json(
+          { success: false, message: "Invalid class name." },
+          { status: 400 }
+        );
+      }
+
+      const name = body.name.trim();
+
+      if (!name || name.length < 2 || name.length > 100) {
+        return Response.json(
+          {
+            success: false,
+            message: "Class name must contain 2 to 100 characters.",
+          },
+          { status: 400 }
+        );
+      }
+
+      updates.name = name;
+    }
+
+    if (body.isActive !== undefined) {
+      if (typeof body.isActive !== "boolean") {
+        return Response.json(
+          { success: false, message: "Invalid class status." },
+          { status: 400 }
+        );
+      }
+
+      updates.isActive = body.isActive;
+    }
+
+    if (Object.keys(updates).length === 1) {
+      return Response.json(
+        {
+          success: false,
+          message: "No changes were provided.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const [updatedClass] = await db
+      .update(schoolClasses)
+      .set(updates)
+      .where(eq(schoolClasses.id, classId))
+      .returning({
+        id: schoolClasses.id,
+        name: schoolClasses.name,
+        numericOrder: schoolClasses.numericOrder,
+        isActive: schoolClasses.isActive,
+        updatedAt: schoolClasses.updatedAt,
+      });
+
+    if (!updatedClass) {
+      return Response.json(
+        {
+          success: false,
+          message: "Class not found.",
+        },
+        { status: 404 }
+      );
+    }
+
+    return Response.json({
+      success: true,
+      message: "Class updated successfully.",
+      data: updatedClass,
+    });
+  } catch (error) {
+    if (error?.code === "23505") {
+      return Response.json(
+        {
+          success: false,
+          message: "A class with this name already exists.",
+        },
+        { status: 409 }
+      );
+    }
+
+    console.error("Update class error:", error);
+
+    return Response.json(
+      {
+        success: false,
+        message: "Unable to update class.",
       },
       { status: 500 }
     );

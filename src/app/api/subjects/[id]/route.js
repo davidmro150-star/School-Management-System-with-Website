@@ -17,13 +17,16 @@ function isValidId(id) {
   );
 }
 
+function isValidColor(color) {
+  return (
+    typeof color === "string" &&
+    /^#[0-9A-Fa-f]{6}$/.test(color)
+  );
+}
+
 export async function GET(request, { params }) {
   try {
-    const auth = await requirePermission(
-      request,
-      "academics",
-      "read"
-    );
+    const auth = await requirePermission(request, "academics", "read");
 
     if (!auth.authorized) return auth.response;
 
@@ -69,11 +72,7 @@ export async function GET(request, { params }) {
 
 export async function PATCH(request, { params }) {
   try {
-    const auth = await requirePermission(
-      request,
-      "academics",
-      "manage"
-    );
+    const auth = await requirePermission(request, "academics", "manage");
 
     if (!auth.authorized) return auth.response;
 
@@ -211,6 +210,20 @@ export async function PATCH(request, { params }) {
       }
 
       updates.description = description || null;
+    }
+
+    if (Object.hasOwn(body, "color")) {
+      if (!isValidColor(body.color)) {
+        return Response.json(
+          {
+            success: false,
+            message: "Please select a valid subject color.",
+          },
+          { status: 400 }
+        );
+      }
+
+      updates.color = body.color.toUpperCase();
     }
 
     if (Object.hasOwn(body, "isActive")) {

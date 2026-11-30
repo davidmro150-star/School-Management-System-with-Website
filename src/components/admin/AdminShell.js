@@ -73,7 +73,7 @@ const navigationByRole = {
     {
       title: "ACADEMICS",
       items: [
-        { label: "Classes & Sections", icon: School },
+       { label: "Classes & Sections", href: "/admin/classes", icon: School },
         {
           label: "Subjects",
           href: "/admin/subjects",
@@ -160,7 +160,7 @@ const navigationByRole = {
     {
       title: "ACADEMICS",
       items: [
-        { label: "Classes & Sections", icon: School },
+     { label: "Classes & Sections", href: "/admin/classes", icon: School },
         {
           label: "Subjects",
           href: "/admin/subjects",

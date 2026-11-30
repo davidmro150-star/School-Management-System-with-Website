@@ -1,939 +1,634 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
-  ArrowLeft,
+  Archive,
   BookOpen,
-  Check,
+  CalendarDays,
   CheckCircle2,
   ChevronRight,
-  CircleHelp,
+  Clock,
+  Eye,
   FileText,
   GraduationCap,
-  Info,
   Loader2,
+  Pencil,
   Plus,
-  Save,
-  Settings2,
+  Search,
+  Settings,
   ShieldCheck,
-  Trash2,
-  X,
 } from "lucide-react";
-import { useSession } from "@/lib/auth-client";
 
-const DEFAULT_SETTINGS = {
-  examTypes: [
-    "Half Yearly Examination",
-    "Annual Examination",
-    "Test Examination",
-    "Model Test",
-  ],
-  defaultPassingRule: "overall",
-  resultDisplay: {
-    showGrade: true,
-    showGradePoint: true,
-    showPosition: true,
-    showSubjectBreakdown: true,
-  },
-  generalInstructions: "",
-};
-
-const RESULT_OPTIONS = [
-  {
-    key: "showGrade",
-    title: "Display Grade",
-    description: "Show letter grades for subjects and overall results.",
-    icon: GraduationCap,
-  },
-  {
-    key: "showGradePoint",
-    title: "Display Grade Point (GPA)",
-    description: "Include grade points in published student results.",
-    icon: BookOpen,
-  },
-  {
-    key: "showPosition",
-    title: "Display Class Position",
-    description: "Show each student's position within their class.",
-    icon: ShieldCheck,
-  },
-  {
-    key: "showSubjectBreakdown",
-    title: "Subject-wise Breakdown",
-    description: "Display individual subject marks and results.",
-    icon: FileText,
-  },
+const STATUS_OPTIONS = [
+  "all",
+  "draft",
+  "scheduled",
+  "ongoing",
+  "completed",
+  "published",
+  "archived",
 ];
 
-function cloneSettings(settings) {
-  return JSON.parse(JSON.stringify(settings));
+const STATUS_STYLES = {
+  draft: "bg-slate-100 text-slate-700",
+  scheduled: "bg-blue-50 text-blue-700",
+  ongoing: "bg-amber-50 text-amber-700",
+  completed: "bg-emerald-50 text-emerald-700",
+  published: "bg-green-100 text-green-800",
+  archived: "bg-red-50 text-red-700",
+};
+
+function formatDate(value) {
+  if (!value) return "Not set";
+
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+
+  if (Number.isNaN(date.getTime())) return "Not set";
+
+  return date.toLocaleDateString("en-BD", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
-function normalizeSettings(data) {
-  return {
-    ...DEFAULT_SETTINGS,
-    ...data,
-    examTypes: Array.isArray(data?.examTypes)
-      ? data.examTypes
-      : DEFAULT_SETTINGS.examTypes,
-    resultDisplay: {
-      ...DEFAULT_SETTINGS.resultDisplay,
-      ...(data?.resultDisplay || {}),
-    },
-  };
-}
+function StatusBadge({ status }) {
+  const normalized = String(status || "draft").toLowerCase();
 
-function Toggle({ checked, onChange, label }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-4 focus:ring-blue-100 ${
-        checked ? "bg-blue-600" : "bg-slate-300"
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ${
+        STATUS_STYLES[normalized] || STATUS_STYLES.draft
       }`}
     >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
-          checked ? "translate-x-6" : "translate-x-1"
-        }`}
-      />
-    </button>
+      {normalized}
+    </span>
   );
 }
 
-function SectionHeading({ icon: Icon, title, description, number }) {
+function StatCard({ title, value, description, icon: Icon, color }) {
   return (
-    <div className="mb-6 flex items-start gap-3">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-        <Icon size={20} />
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base font-bold text-slate-900">
-            {title}
-          </h3>
-
-          {number && (
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">
-              {number}
-            </span>
-          )}
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-slate-500">{title}</p>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">
+            {value}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-400">{description}</p>
         </div>
 
-        <p className="mt-1 text-sm leading-5 text-slate-500">
-          {description}
-        </p>
+        <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${color}`}>
+          <Icon size={21} />
+        </div>
       </div>
     </div>
   );
 }
 
 export default function ExaminationsPage() {
-  const { data: session, isPending: sessionPending } = useSession();
-
-  const [settings, setSettings] = useState(
-    cloneSettings(DEFAULT_SETTINGS)
-  );
-
-  const [originalSettings, setOriginalSettings] = useState(
-    cloneSettings(DEFAULT_SETTINGS)
-  );
-
-  const [newExamType, setNewExamType] = useState("");
+  const [examinations, setExaminations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [showLeaveWarning, setShowLeaveWarning] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [yearFilter, setYearFilter] = useState("all");
+  const [archivingId, setArchivingId] = useState(null);
 
-  const userRole = session?.user?.role;
+  const loadExaminations = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-  const canManage =
-    userRole === "superAdmin" || userRole === "principal";
+      const response = await fetch("/api/examinations");
+      const result = await response.json();
 
-  const hasChanges =
-    JSON.stringify(settings) !== JSON.stringify(originalSettings);
-
-  useEffect(() => {
-    if (sessionPending) return;
-
-    if (!canManage) {
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-
-    async function loadSettings() {
-      try {
-        setLoading(true);
-        setError("");
-        setLoadFailed(false);
-
-        const response = await fetch("/api/exam-settings");
-        const result = await response.json();
-
-        if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || "Unable to load examination settings."
-          );
-        }
-
-        const loaded = normalizeSettings(result.data);
-
-        if (!cancelled) {
-          setSettings(cloneSettings(loaded));
-          setOriginalSettings(cloneSettings(loaded));
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err.message || "Unable to load examination settings."
-          );
-          setLoadFailed(true);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Unable to load examinations.");
       }
+
+      setExaminations(Array.isArray(result.data) ? result.data : []);
+    } catch (err) {
+      setError(err.message || "Unable to load examinations.");
+    } finally {
+      setLoading(false);
     }
-
-    loadSettings();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionPending, canManage]);
+  }, []);
 
   useEffect(() => {
-    if (!hasChanges) {
-      setShowLeaveWarning(false);
-    }
+    loadExaminations();
+  }, [loadExaminations]);
 
-    function handleBeforeUnload(event) {
-      if (!hasChanges) return;
-
-      event.preventDefault();
-      event.returnValue = "";
-    }
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-
-    return () => {
-      window.removeEventListener(
-        "beforeunload",
-        handleBeforeUnload
-      );
-    };
-  }, [hasChanges]);
-
-  function updateSetting(key, value) {
-    setSettings((current) => ({
-      ...current,
-      [key]: value,
-    }));
-
-    setError("");
-    setSuccess("");
-  }
-
-  function updateResultDisplay(key, value) {
-    setSettings((current) => ({
-      ...current,
-      resultDisplay: {
-        ...current.resultDisplay,
-        [key]: value,
-      },
-    }));
-
-    setError("");
-    setSuccess("");
-  }
-
-  function addExamType(event) {
-    event.preventDefault();
-
-    const value = newExamType.trim();
-
-    setError("");
-    setSuccess("");
-
-    if (!value) {
-      setError("Please enter an examination type.");
-      return;
-    }
-
-    if (value.length > 80) {
-      setError("Examination type cannot exceed 80 characters.");
-      return;
-    }
-
-    if (
-      settings.examTypes.some(
-        (type) => type.toLowerCase() === value.toLowerCase()
-      )
-    ) {
-      setError("This examination type already exists.");
-      return;
-    }
-
-    if (settings.examTypes.length >= 20) {
-      setError("You can add a maximum of 20 examination types.");
-      return;
-    }
-
-    updateSetting("examTypes", [
-      ...settings.examTypes,
-      value,
-    ]);
-
-    setNewExamType("");
-  }
-
-  function removeExamType(index) {
-    if (settings.examTypes.length <= 1) {
-      setError("At least one examination type is required.");
-      return;
-    }
-
-    const type = settings.examTypes[index];
-
-    if (!window.confirm(`Remove "${type}" from examination types?`)) {
-      return;
-    }
-
-    updateSetting(
-      "examTypes",
-      settings.examTypes.filter((_, itemIndex) => itemIndex !== index)
+  const handleArchive = async (exam) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to archive "${exam.name}"?\n\nThe examination will be marked as archived. Its academic records will not be permanently deleted.`
     );
-  }
 
-  async function handleSave(event) {
-    event.preventDefault();
-
-    setError("");
-    setSuccess("");
-
-    if (!hasChanges) return;
-
-    if (settings.examTypes.length === 0) {
-      setError("Please add at least one examination type.");
-      return;
-    }
+    if (!confirmed) return;
 
     try {
-      setSaving(true);
+      setArchivingId(exam.id);
+      setError("");
+      setSuccess("");
 
-      const response = await fetch("/api/exam-settings", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(settings),
-      });
+      const response = await fetch(
+        `/api/examinations/${exam.id}`,
+        { method: "DELETE" }
+      );
 
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Unable to save examination settings."
-        );
+        throw new Error(result.message || "Unable to archive examination.");
       }
 
-      const saved = cloneSettings(settings);
-
-      setSettings(saved);
-      setOriginalSettings(saved);
-      setSuccess("Your examination settings have been saved successfully.");
+      setSuccess(`${exam.name} was archived successfully.`);
+      await loadExaminations();
     } catch (err) {
-      setError(
-        err.message || "Something went wrong while saving settings."
-      );
+      setError(err.message || "Unable to archive examination.");
     } finally {
-      setSaving(false);
+      setArchivingId(null);
     }
-  }
+  };
 
-  function discardChanges() {
-    setSettings(cloneSettings(originalSettings));
-    setNewExamType("");
-    setError("");
-    setSuccess("");
-  }
+  const academicYears = useMemo(() => {
+    return [...new Set(
+      examinations.map((exam) => exam.academicYear).filter(Boolean)
+    )].sort((a, b) => b.localeCompare(a));
+  }, [examinations]);
 
-  if (sessionPending || loading) {
-    return (
-      <div className="flex min-h-[400px] items-center justify-center">
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600 shadow-sm">
-          <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-          Loading examination settings...
-        </div>
-      </div>
-    );
-  }
+  const filteredExaminations = useMemo(() => {
+    return examinations.filter((exam) => {
+      const matchesSearch = [
+        exam.name,
+        exam.examinationType,
+        exam.academicYear,
+      ]
+        .filter(Boolean)
+        .some((value) =>
+          value.toLowerCase().includes(search.toLowerCase().trim())
+        );
 
-  if (!canManage) {
-    return (
-      <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600">
-          <ShieldCheck size={28} />
-        </div>
+      const matchesStatus =
+        statusFilter === "all" || exam.status === statusFilter;
 
-        <h2 className="mt-4 text-xl font-bold text-slate-900">
-          Access Restricted
-        </h2>
+      const matchesYear =
+        yearFilter === "all" || exam.academicYear === yearFilter;
 
-        <p className="mt-2 text-sm leading-6 text-slate-500">
-          Only the Super Admin and Principal can manage examination settings.
-        </p>
+      return matchesSearch && matchesStatus && matchesYear;
+    });
+  }, [examinations, search, statusFilter, yearFilter]);
 
-        <Link
-          href="/admin/dashboard"
-          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-700"
-        >
-          <ArrowLeft size={16} />
-          Back to Dashboard
-        </Link>
-      </div>
-    );
-  }
+  const statistics = useMemo(() => ({
+    total: examinations.length,
+    draft: examinations.filter((exam) => exam.status === "draft").length,
+    active: examinations.filter(
+      (exam) => exam.status === "scheduled" || exam.status === "ongoing"
+    ).length,
+    published: examinations.filter(
+      (exam) => exam.status === "published"
+    ).length,
+  }), [examinations]);
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-6 pb-28">
-      {/* PAGE HEADER */}
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-400">
-          <Link
-            href="/admin/dashboard"
-            className="transition hover:text-blue-700"
-          >
-            Dashboard
-          </Link>
+    <div className="mx-auto max-w-[1350px] space-y-6 pb-10">
+      {/* HEADER */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-400">
+            <span>Academics</span>
+            <ChevronRight size={13} />
+            <span className="text-blue-700">Examinations</span>
+          </div>
 
-          <ChevronRight size={13} />
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Examination Management
+          </h1>
 
-          <span>Academics</span>
-
-          <ChevronRight size={13} />
-
-          <span className="text-slate-600">Examinations</span>
-
-          <ChevronRight size={13} />
-
-          <span className="text-blue-700">Settings</span>
+          <p className="mt-1 text-sm leading-6 text-slate-500">
+            Create examinations, monitor their progress and manage
+            examination activities.
+          </p>
         </div>
 
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm shadow-blue-200">
-              <Settings2 size={23} />
-            </div>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/admin/examinations/settings"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            <Settings size={17} />
+            Settings
+          </Link>
 
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                Examination Settings
-              </h1>
-
-              <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-                Configure examination types, passing requirements and
-                student result preferences for your school.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 py-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-              <CheckCircle2 size={17} />
-            </div>
-
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Configuration
-              </p>
-
-              <p className="text-xs font-bold text-slate-700">
-                School-wide
-              </p>
-            </div>
-          </div>
+          <Link
+            href="/admin/examinations/new"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+          >
+            <Plus size={18} />
+            Create Examination
+          </Link>
         </div>
       </div>
 
-      {/* ALERTS */}
+      {/* ERROR */}
       {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm text-red-700"
-        >
-          <AlertCircle size={19} className="mt-0.5 shrink-0" />
-
-          <p className="flex-1 leading-6">{error}</p>
-
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <AlertCircle size={18} className="mt-0.5 shrink-0" />
+          <p className="flex-1">{error}</p>
           <button
             type="button"
-            onClick={() => setError("")}
-            aria-label="Dismiss error"
-          >
-            <X size={17} />
-          </button>
-        </div>
-      )}
-
-      {success && (
-        <div
-          role="status"
-          className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-700"
-        >
-          <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
-
-          <p className="flex-1 leading-6">{success}</p>
-
-          <button
-            type="button"
-            onClick={() => setSuccess("")}
-            aria-label="Dismiss success message"
-          >
-            <X size={17} />
-          </button>
-        </div>
-      )}
-
-      {loadFailed && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <p className="text-sm font-semibold text-slate-800">
-            Settings could not be loaded.
-          </p>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Please retry before making any changes.
-          </p>
-
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="mt-4 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+            onClick={loadExaminations}
+            className="font-semibold underline"
           >
             Retry
           </button>
         </div>
       )}
 
-      {!loadFailed && (
-        <form onSubmit={handleSave} className="space-y-5">
-          {/* EXAMINATION TYPES */}
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 p-5 sm:p-6">
-              <SectionHeading
-                icon={BookOpen}
-                number="01"
-                title="Examination Types"
-                description="Manage the examination categories used when creating school examinations."
-              />
+      {/* SUCCESS */}
+      {success && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          <CheckCircle2 size={18} />
+          {success}
+          <button
+            type="button"
+            onClick={() => setSuccess("")}
+            className="ml-auto font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-xl bg-slate-50 p-3">
-                  <p className="text-xs font-medium text-slate-500">
-                    Total examination types
-                  </p>
+      {/* STATISTICS */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          title="Total Examinations"
+          value={statistics.total}
+          description="All created examinations"
+          icon={FileText}
+          color="bg-blue-50 text-blue-700"
+        />
 
-                  <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
-                    {settings.examTypes.length}
-                  </p>
-                </div>
+        <StatCard
+          title="Draft Examinations"
+          value={statistics.draft}
+          description="Not yet scheduled"
+          icon={BookOpen}
+          color="bg-slate-100 text-slate-600"
+        />
 
-                <div className="rounded-xl bg-slate-50 p-3 sm:col-span-2">
-                  <p className="text-xs font-medium text-slate-500">
-                    Available capacity
-                  </p>
+        <StatCard
+          title="Active Examinations"
+          value={statistics.active}
+          description="Scheduled or ongoing"
+          icon={Clock}
+          color="bg-amber-50 text-amber-700"
+        />
 
-                  <div className="mt-2 flex items-center gap-3">
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
-                      <div
-                        className="h-full rounded-full bg-blue-600 transition-all"
-                        style={{
-                          width: `${(settings.examTypes.length / 20) * 100}%`,
-                        }}
-                      />
-                    </div>
+        <StatCard
+          title="Published Results"
+          value={statistics.published}
+          description="Examinations marked published"
+          icon={CheckCircle2}
+          color="bg-emerald-50 text-emerald-700"
+        />
+      </div>
 
-                    <span className="text-xs font-semibold tabular-nums text-slate-600">
-                      {settings.examTypes.length}/20
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-5 sm:p-6">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h4 className="text-sm font-bold text-slate-800">
-                  Examination categories
-                </h4>
-
-                <span className="text-xs text-slate-400">
-                  {settings.examTypes.length} configured
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {settings.examTypes.map((type, index) => (
-                  <div
-                    key={`${type}-${index}`}
-                    className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3 transition hover:border-blue-200 hover:bg-slate-50/70 sm:px-4"
-                  >
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs font-bold tabular-nums text-blue-700">
-                      {String(index + 1).padStart(2, "0")}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-semibold text-slate-700">
-                        {type}
-                      </p>
-
-                      <p className="mt-0.5 text-[11px] text-slate-400">
-                        Examination category
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => removeExamType(index)}
-                      aria-label={`Remove ${type}`}
-                      title="Remove examination type"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
-                <label
-                  htmlFor="newExamType"
-                  className="mb-2 block text-sm font-semibold text-slate-700"
-                >
-                  Add a new examination type
-                </label>
-
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    id="newExamType"
-                    type="text"
-                    value={newExamType}
-                    onChange={(event) =>
-                      setNewExamType(event.target.value)
-                    }
-                    maxLength={80}
-                    placeholder="e.g. First Term Examination"
-                    className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-50"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={addExamType}
-                    disabled={
-                      settings.examTypes.length >= 20 ||
-                      !newExamType.trim()
-                    }
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Plus size={17} />
-                    Add Type
-                  </button>
-                </div>
-
-                <p className="mt-2 text-xs text-slate-400">
-                  Use a clear name that school administrators can easily recognize.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* PASSING RULE */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <SectionHeading
-              icon={ShieldCheck}
-              number="02"
-              title="Default Passing Rule"
-              description="Choose the default method for determining whether a student passes an examination."
-            />
-
-            <div className="grid gap-3 md:grid-cols-2">
-              <button
-                type="button"
-                onClick={() =>
-                  updateSetting("defaultPassingRule", "overall")
-                }
-                aria-pressed={settings.defaultPassingRule === "overall"}
-                className={`relative rounded-xl border p-4 text-left transition ${
-                  settings.defaultPassingRule === "overall"
-                    ? "border-blue-500 bg-blue-50/60 ring-2 ring-blue-100"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-                }`}
-              >
-                {settings.defaultPassingRule === "overall" && (
-                  <span className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-white">
-                    <Check size={14} />
-                  </span>
-                )}
-
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
-                  <GraduationCap size={21} />
-                </div>
-
-                <h4 className="mt-4 text-sm font-bold text-slate-900">
-                  Overall Passing
-                </h4>
-
-                <p className="mt-2 pr-5 text-xs leading-6 text-slate-500">
-                  Students pass when their combined marks meet or exceed the
-                  overall passing requirement.
-                </p>
-
-                <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-blue-700">
-                  {settings.defaultPassingRule === "overall"
-                    ? "Currently selected"
-                    : "Select this rule"}
-                  <ChevronRight size={14} />
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  updateSetting(
-                    "defaultPassingRule",
-                    "component_wise"
-                  )
-                }
-                aria-pressed={
-                  settings.defaultPassingRule === "component_wise"
-                }
-                className={`relative rounded-xl border p-4 text-left transition ${
-                  settings.defaultPassingRule === "component_wise"
-                    ? "border-blue-500 bg-blue-50/60 ring-2 ring-blue-100"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-                }`}
-              >
-                {settings.defaultPassingRule === "component_wise" && (
-                  <span className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-white">
-                    <Check size={14} />
-                  </span>
-                )}
-
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
-                  <Settings2 size={21} />
-                </div>
-
-                <h4 className="mt-4 text-sm font-bold text-slate-900">
-                  Component-wise Passing
-                </h4>
-
-                <p className="mt-2 pr-5 text-xs leading-6 text-slate-500">
-                  Students must meet the minimum passing marks in every
-                  individual examination component.
-                </p>
-
-                <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-blue-700">
-                  {settings.defaultPassingRule === "component_wise"
-                    ? "Currently selected"
-                    : "Select this rule"}
-                  <ChevronRight size={14} />
-                </div>
-              </button>
-            </div>
-
-            <div className="mt-4 flex items-start gap-2 rounded-xl bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-800">
-              <Info size={16} className="mt-0.5 shrink-0" />
-
-              <p>
-                This is the default for new examinations. Administrators
-                can configure the passing rule for an individual examination
-                when creating it.
+      {/* EXAMINATION LIST */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 p-5 sm:p-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                All Examinations
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                View and monitor examinations created for your school.
               </p>
             </div>
-          </section>
 
-          {/* RESULT DISPLAY */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <SectionHeading
-              icon={FileText}
-              number="03"
-              title="Result Display Settings"
-              description="Control which information is displayed to students after examination results are published."
-            />
-
-            <div className="divide-y divide-slate-100">
-              {RESULT_OPTIONS.map((option) => {
-                const Icon = option.icon;
-                const enabled = settings.resultDisplay[option.key];
-
-                return (
-                  <div
-                    key={option.key}
-                    className="flex items-center gap-3 py-4 first:pt-0 last:pb-0"
-                  >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                      <Icon size={19} />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-slate-800">
-                        {option.title}
-                      </p>
-
-                      <p className="mt-1 text-xs leading-5 text-slate-500">
-                        {option.description}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span
-                        className={`hidden text-[11px] font-semibold sm:block ${
-                          enabled ? "text-emerald-600" : "text-slate-400"
-                        }`}
-                      >
-                        {enabled ? "Enabled" : "Disabled"}
-                      </span>
-
-                      <Toggle
-                        checked={enabled}
-                        onChange={(value) =>
-                          updateResultDisplay(option.key, value)
-                        }
-                        label={option.title}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* GENERAL INSTRUCTIONS */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <SectionHeading
-              icon={BookOpen}
-              number="04"
-              title="General Examination Instructions"
-              description="Write general guidelines that administrators can refer to when preparing school examinations."
-            />
-
-            <label
-              htmlFor="generalInstructions"
-              className="mb-2 block text-sm font-semibold text-slate-700"
-            >
-              Examination instructions
-            </label>
-
-            <textarea
-              id="generalInstructions"
-              value={settings.generalInstructions}
-              onChange={(event) =>
-                updateSetting(
-                  "generalInstructions",
-                  event.target.value
-                )
-              }
-              rows={6}
-              maxLength={10000}
-              placeholder="Example:
-
-1. Students must arrive at the examination hall 15 minutes before the examination.
-2. Students must bring their examination materials.
-3. Mobile phones and unauthorized materials are not permitted.
-4. Students must follow the instructions of the examination supervisor."
-              className="w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm leading-6 text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-50"
-            />
-
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                <CircleHelp size={14} />
-                These are general guidelines for examination preparation.
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="relative min-w-0 sm:w-64">
+                <Search
+                  size={17}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search examinations..."
+                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-50"
+                />
               </div>
 
-              <span className="text-xs tabular-nums text-slate-400">
-                {settings.generalInstructions.length.toLocaleString()}/10,000
-              </span>
-            </div>
-          </section>
-
-          {/* SAVE BAR */}
-          <div className="sticky bottom-3 z-20 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-xl shadow-slate-900/5 backdrop-blur-xl sm:p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                {hasChanges ? (
-                  <>
-                    <span className="h-2 w-2 rounded-full bg-amber-500" />
-
-                    <div>
-                      <p className="text-xs font-bold text-slate-800">
-                        Unsaved changes
-                      </p>
-
-                      <p className="text-[11px] text-slate-400">
-                        Save your changes before leaving.
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2
-                      size={17}
-                      className="text-emerald-600"
-                    />
-
-                    <div>
-                      <p className="text-xs font-bold text-slate-700">
-                        All changes saved
-                      </p>
-
-                      <p className="text-[11px] text-slate-400">
-                        Your settings are up to date.
-                      </p>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={discardChanges}
-                  disabled={!hasChanges || saving}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Discard Changes
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={!hasChanges || saving}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-200 transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {saving ? (
-                    <Loader2 size={17} className="animate-spin" />
-                  ) : (
-                    <Save size={17} />
-                  )}
-
-                  {saving ? "Saving Settings..." : "Save Changes"}
-                </button>
-              </div>
+              <select
+                value={yearFilter}
+                onChange={(event) => setYearFilter(event.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-500"
+              >
+                <option value="all">All academic years</option>
+                {academicYears.map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
             </div>
           </div>
-        </form>
-      )}
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            {STATUS_OPTIONS.map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition ${
+                  statusFilter === status
+                    ? "bg-blue-700 text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {status === "all" ? "All Statuses" : status}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="flex min-h-56 items-center justify-center gap-3 text-sm text-slate-500">
+            <Loader2 size={20} className="animate-spin text-blue-600" />
+            Loading examinations...
+          </div>
+        ) : filteredExaminations.length === 0 ? (
+          <div className="px-5 py-16 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+              {examinations.length === 0 ? (
+                <GraduationCap size={27} />
+              ) : (
+                <Search size={25} />
+              )}
+            </div>
+
+            <h3 className="mt-4 text-base font-bold text-slate-800">
+              {examinations.length === 0
+                ? "No examinations created yet"
+                : "No matching examinations"}
+            </h3>
+
+            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
+              {examinations.length === 0
+                ? "Create your first examination to begin managing schedules, marks and student results."
+                : "Try changing your search or filters to find an examination."}
+            </p>
+
+            {examinations.length === 0 && (
+              <Link
+                href="/admin/examinations/new"
+                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                <Plus size={17} />
+                Create First Examination
+              </Link>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* DESKTOP TABLE */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[1050px] text-left">
+                <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-5 py-4">Examination</th>
+                    <th className="px-5 py-4">Academic Year</th>
+                    <th className="px-5 py-4">Participating Sections</th>
+                    <th className="px-5 py-4">Examination Period</th>
+                    <th className="px-5 py-4">Status</th>
+                    <th className="px-5 py-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100">
+                  {filteredExaminations.map((exam) => (
+                    <tr
+                      key={exam.id}
+                      className="transition hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-4">
+                        <p className="text-sm font-bold text-slate-800">
+                          {exam.name}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {exam.examinationType}
+                        </p>
+                      </td>
+
+                      <td className="px-5 py-4 text-sm font-medium text-slate-700">
+                        {exam.academicYear}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <span className="text-sm font-semibold text-slate-700">
+                          {exam.sections?.length || 0}
+                        </span>
+                        <span className="ml-1 text-xs text-slate-400">
+                          sections
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-4 text-xs leading-5 text-slate-600">
+                        <div>{formatDate(exam.startDate)}</div>
+                        <div className="text-slate-400">
+                          to {formatDate(exam.endDate)}
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <StatusBadge status={exam.status} />
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Link
+                            href={`/admin/examinations/${exam.id}`}
+                            title="View examination"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                          >
+                            <Eye size={16} />
+                          </Link>
+
+                          {exam.status !== "published" &&
+                            exam.status !== "archived" && (
+                              <Link
+                                href={`/admin/examinations/${exam.id}/edit`}
+                                title="Edit examination"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700"
+                              >
+                                <Pencil size={16} />
+                              </Link>
+                            )}
+
+                          {exam.status !== "published" &&
+                            exam.status !== "archived" && (
+                              <button
+                                type="button"
+                                onClick={() => handleArchive(exam)}
+                                disabled={archivingId === exam.id}
+                                title="Archive examination (Super Admin)"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {archivingId === exam.id ? (
+                                  <Loader2 size={16} className="animate-spin" />
+                                ) : (
+                                  <Archive size={16} />
+                                )}
+                              </button>
+                            )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* MOBILE CARDS */}
+            <div className="space-y-3 p-4 md:hidden">
+              {filteredExaminations.map((exam) => (
+                <article
+                  key={exam.id}
+                  className="rounded-xl border border-slate-200 p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-sm font-bold text-slate-800">
+                        {exam.name}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {exam.examinationType}
+                      </p>
+                    </div>
+                    <StatusBadge status={exam.status} />
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase text-slate-400">
+                        Academic Year
+                      </p>
+                      <p className="mt-1 text-xs font-semibold text-slate-700">
+                        {exam.academicYear}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase text-slate-400">
+                        Sections
+                      </p>
+                      <p className="mt-1 text-xs font-semibold text-slate-700">
+                        {exam.sections?.length || 0}
+                      </p>
+                    </div>
+
+                    <div className="col-span-2">
+                      <p className="text-[10px] font-semibold uppercase text-slate-400">
+                        Examination Period
+                      </p>
+                      <p className="mt-1 text-xs text-slate-700">
+                        {formatDate(exam.startDate)} – {formatDate(exam.endDate)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                    <Link
+                      href={`/admin/examinations/${exam.id}`}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Eye size={15} />
+                      View
+                    </Link>
+
+                    {exam.status !== "published" &&
+                      exam.status !== "archived" && (
+                        <Link
+                          href={`/admin/examinations/${exam.id}/edit`}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 px-3 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                        >
+                          <Pencil size={15} />
+                          Edit
+                        </Link>
+                      )}
+
+                    {exam.status !== "published" &&
+                      exam.status !== "archived" && (
+                        <button
+                          type="button"
+                          onClick={() => handleArchive(exam)}
+                          disabled={archivingId === exam.id}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          {archivingId === exam.id ? (
+                            <Loader2 size={15} className="animate-spin" />
+                          ) : (
+                            <Archive size={15} />
+                          )}
+                          Archive
+                        </button>
+                      )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+
+        {!loading && filteredExaminations.length > 0 && (
+          <div className="border-t border-slate-100 px-5 py-3">
+            <p className="text-xs text-slate-400">
+              Showing {filteredExaminations.length} of {examinations.length} examinations
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* QUICK LINKS */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Link
+          href="/admin/examinations/settings"
+          className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-200 hover:bg-blue-50/30"
+        >
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+            <Settings size={19} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold text-slate-800">
+              Examination Settings
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Configure exam types and result preferences.
+            </p>
+          </div>
+          <ChevronRight size={17} className="text-slate-400" />
+        </Link>
+
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+            <ShieldCheck size={19} />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-800">
+              Examination Workflow
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Draft → Schedule → Marks → Review → Results
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

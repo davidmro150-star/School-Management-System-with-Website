@@ -7,21 +7,24 @@ import { requirePermission } from "@/lib/auth/require-permission";
 
 export const runtime = "nodejs";
 
+const DEFAULT_SUBJECT_COLOR = "#2563EB";
+
 function canManageSubjects(role) {
   return ["superAdmin", "principal"].includes(role);
 }
 
+function isValidColor(color) {
+  return (
+    typeof color === "string" &&
+    /^#[0-9A-Fa-f]{6}$/.test(color)
+  );
+}
+
 export async function GET(request) {
   try {
-    const auth = await requirePermission(
-      request,
-      "academics",
-      "read"
-    );
+    const auth = await requirePermission(request, "academics", "read");
 
-    if (!auth.authorized) {
-      return auth.response;
-    }
+    if (!auth.authorized) return auth.response;
 
     if (!canManageSubjects(auth.user.role)) {
       return Response.json(
@@ -57,15 +60,9 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const auth = await requirePermission(
-      request,
-      "academics",
-      "manage"
-    );
+    const auth = await requirePermission(request, "academics", "manage");
 
-    if (!auth.authorized) {
-      return auth.response;
-    }
+    if (!auth.authorized) return auth.response;
 
     if (!canManageSubjects(auth.user.role)) {
       return Response.json(
@@ -91,6 +88,11 @@ export async function POST(request) {
       typeof body.description === "string"
         ? body.description.trim()
         : "";
+
+    const color =
+      body.color === undefined
+        ? DEFAULT_SUBJECT_COLOR
+        : body.color;
 
     if (!name || name.length < 2 || name.length > 150) {
       return Response.json(
@@ -122,6 +124,16 @@ export async function POST(request) {
       );
     }
 
+    if (!isValidColor(color)) {
+      return Response.json(
+        {
+          success: false,
+          message: "Please select a valid subject color.",
+        },
+        { status: 400 }
+      );
+    }
+
     const existingSubject = await db
       .select({ id: subjects.id })
       .from(subjects)
@@ -144,6 +156,7 @@ export async function POST(request) {
         name,
         code,
         description: description || null,
+        color: color.toUpperCase(),
       })
       .returning();
 

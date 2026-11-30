@@ -71,6 +71,20 @@
       "when": 1795963401666,
       "tag": "0009_hard_ultragirl",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795973691497,
+      "tag": "0010_yummy_zzzax",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796036629472,
+      "tag": "0011_futuristic_starbolt",
+      "breakpoints": true
     }
   ]
 }

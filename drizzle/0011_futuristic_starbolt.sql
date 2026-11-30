@@ -1,0 +1,3 @@
+DROP INDEX "student_enrollments_student_year_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "student_enrollments_active_roll_unique" ON "student_enrollments" USING btree ("class_section_id","academic_year","roll_number") WHERE "student_enrollments"."is_active" = true AND "student_enrollments"."roll_number" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "student_enrollments_student_year_unique" ON "student_enrollments" USING btree ("student_id","academic_year") WHERE "student_enrollments"."is_active" = true;

@@ -1,4 +1,5 @@
 import { user } from "./auth-schema.js";
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   pgEnum,
@@ -799,19 +800,36 @@ export const studentEnrollments = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => ({
-    studentYearUnique: uniqueIndex(
-      "student_enrollments_student_year_unique"
-    ).on(table.studentId, table.academicYear),
+(table) => ({
+  // Only one active enrollment per student per academic year.
+  // Inactive records remain available as historical records.
+  studentYearUnique: uniqueIndex(
+    "student_enrollments_student_year_unique"
+  )
+    .on(table.studentId, table.academicYear)
+    .where(sql`${table.isActive} = true`),
 
-    sectionIndex: index(
-      "student_enrollments_section_idx"
-    ).on(table.classSectionId, table.isActive),
+  // Prevent duplicate active roll numbers within a section and year.
+  activeRollUnique: uniqueIndex(
+    "student_enrollments_active_roll_unique"
+  )
+    .on(
+      table.classSectionId,
+      table.academicYear,
+      table.rollNumber
+    )
+    .where(
+      sql`${table.isActive} = true AND ${table.rollNumber} IS NOT NULL`
+    ),
 
-    academicYearIndex: index(
-      "student_enrollments_year_idx"
-    ).on(table.academicYear),
-  })
+  sectionIndex: index(
+    "student_enrollments_section_idx"
+  ).on(table.classSectionId, table.isActive),
+
+  academicYearIndex: index(
+    "student_enrollments_year_idx"
+  ).on(table.academicYear),
+})
 );
 
 // =====================================================
@@ -1260,9 +1278,13 @@ export const subjects = pgTable(
       length: 50,
     })
       .notNull()
-      .unique(),
+    .unique(),
 
-    description: text("description"),
+   color: varchar("color", { length: 7 })
+  .notNull()
+  .default("#2563EB"),
+
+     description: text("description"),
 
     isActive: boolean("is_active")
       .notNull()

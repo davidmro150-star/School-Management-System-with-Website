@@ -1,0 +1,1 @@
+ALTER TABLE "subjects" ADD COLUMN "color" varchar(7) DEFAULT '#2563EB' NOT NULL;
