@@ -28,8 +28,6 @@ import {
   CircleCheck,
 } from "lucide-react";
 
-const CLASS_COLUMNS = [6, 7, 8, 9, 10];
-
 const STATUS_STYLES = {
   draft: "bg-slate-100 text-slate-700",
   scheduled: "bg-blue-50 text-blue-700",
@@ -82,7 +80,9 @@ function formatTime(value) {
 
   const [hours, minutes] = String(value).split(":").map(Number);
 
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return value;
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) {
+    return value;
+  }
 
   const period = hours >= 12 ? "PM" : "AM";
   const displayHour = hours % 12 || 12;
@@ -96,19 +96,28 @@ function getSubjectColor(color) {
     : "#2563EB";
 }
 
-// Supports classNumericOrder from the API and falls back to className.
 function getClassNumericOrder(section) {
-  const numericOrder = Number(
-    section.classNumericOrder ?? section.numericOrder
-  );
+  const rawOrder =
+    section.classNumericOrder ?? section.numericOrder;
 
-  if (Number.isInteger(numericOrder) && numericOrder >= 6 && numericOrder <= 10) {
-    return numericOrder;
+  if (rawOrder !== null && rawOrder !== undefined && rawOrder !== "") {
+    const numericOrder = Number(rawOrder);
+
+    if (Number.isFinite(numericOrder)) {
+      return numericOrder;
+    }
   }
 
   const match = String(section.className || "").match(/\d+/);
 
   return match ? Number(match[0]) : null;
+}
+
+function getClassKey(section) {
+  const className = String(section.className || "Unnamed Class");
+  const numericOrder = getClassNumericOrder(section);
+
+  return `${numericOrder ?? ""}:${className}`;
 }
 
 function InfoCard({ label, value, icon: Icon }) {
@@ -118,6 +127,7 @@ function InfoCard({ label, value, icon: Icon }) {
         <Icon size={15} />
         {label}
       </div>
+
       <p className="mt-2 break-words text-sm font-bold text-slate-800">
         {value ?? "Not set"}
       </p>
@@ -138,13 +148,15 @@ function SectionCard({ section }) {
         <p className="text-sm font-bold text-slate-800">
           {section.className}
         </p>
+
         <p className="mt-1 text-xs text-slate-500">
-          {classOrder >= 9 ? "Group" : "Section"}: {section.sectionName}
+          {classOrder !== null && classOrder >= 9 ? "Group" : "Section"}:{" "}
+          {section.sectionName}
         </p>
       </div>
 
       <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-        Class {classOrder || ""}
+        {section.className}
       </span>
     </div>
   );
@@ -195,6 +207,7 @@ function SubjectBlock({ schedule }) {
 
       <div className="mt-2 flex items-center gap-1 text-[10px] font-medium text-slate-600">
         <Clock size={11} />
+
         <span>
           {formatTime(schedule.startTime)} – {formatTime(schedule.endTime)}
         </span>
@@ -207,7 +220,6 @@ function SubjectBlock({ schedule }) {
   );
 }
 
-// One section/group inside a class column.
 function SectionTimetableGroup({
   section,
   date,
@@ -241,16 +253,13 @@ function SectionTimetableGroup({
         </div>
 
         <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[9px] font-semibold text-slate-500">
-          {classOrder >= 9 ? "GROUP" : "SECTION"}
+          {classOrder !== null && classOrder >= 9 ? "GROUP" : "SECTION"}
         </span>
       </div>
 
       <div className="space-y-2">
         {cellSchedules.map((schedule) => (
-          <SubjectBlock
-            key={schedule.id}
-            schedule={schedule}
-          />
+          <SubjectBlock key={schedule.id} schedule={schedule} />
         ))}
 
         {cellSchedules.length === 0 && canManage && (
@@ -263,6 +272,7 @@ function SectionTimetableGroup({
             title={`Add subject for ${section.className} ${section.sectionName}`}
           >
             <Plus size={16} />
+
             <span className="text-[10px] font-semibold">
               Add Subject
             </span>
@@ -318,12 +328,10 @@ export default function ExaminationDetailsPage() {
   const [savingSchedule, setSavingSchedule] = useState(false);
 
   const [showScheduleForm, setShowScheduleForm] = useState(false);
-  const [selectedSectionFilter, setSelectedSectionFilter] = useState("all");
-  const [form, setForm] = useState(EMPTY_SCHEDULE_FORM);
+  const [selectedSectionFilter, setSelectedSectionFilter] =
+    useState("all");
 
-  // =====================================================
-  // LOAD EXAMINATION
-  // =====================================================
+  const [form, setForm] = useState(EMPTY_SCHEDULE_FORM);
 
   const loadExamination = useCallback(async () => {
     if (!examinationId) return;
@@ -352,10 +360,6 @@ export default function ExaminationDetailsPage() {
       setLoading(false);
     }
   }, [examinationId]);
-
-  // =====================================================
-  // LOAD SCHEDULES
-  // =====================================================
 
   const loadSchedules = useCallback(async () => {
     if (!examinationId) return;
@@ -413,10 +417,6 @@ export default function ExaminationDetailsPage() {
     loadSchedules();
   }, [loadSchedules]);
 
-  // =====================================================
-  // FORM HELPERS
-  // =====================================================
-
   function updateForm(field, value) {
     setForm((previous) => ({
       ...previous,
@@ -436,7 +436,9 @@ export default function ExaminationDetailsPage() {
       examClassSectionId:
         sectionId || previous.examClassSectionId,
       examDate:
-        examDate || previous.examDate || dateOnly(exam?.startDate),
+        examDate ||
+        previous.examDate ||
+        dateOnly(exam?.startDate),
     }));
 
     setScheduleError("");
@@ -482,8 +484,6 @@ export default function ExaminationDetailsPage() {
     form.subjectId,
   ]);
 
-  // Section filter affects the contents of the class columns,
-  // never the number of main class columns.
   const visibleSections = useMemo(() => {
     if (selectedSectionFilter === "all") {
       return scheduleData.sections;
@@ -494,6 +494,37 @@ export default function ExaminationDetailsPage() {
         section.examClassSectionId === selectedSectionFilter
     );
   }, [scheduleData.sections, selectedSectionFilter]);
+
+  // Dynamic class columns: no hardcoded class numbers or names.
+  const timetableClasses = useMemo(() => {
+    const classMap = new Map();
+
+    visibleSections.forEach((section) => {
+      const key = getClassKey(section);
+
+      if (!classMap.has(key)) {
+        classMap.set(key, {
+          key,
+          name: String(section.className || "Unnamed Class"),
+          numericOrder: getClassNumericOrder(section),
+        });
+      }
+    });
+
+    return Array.from(classMap.values()).sort((a, b) => {
+      if (a.numericOrder !== null && b.numericOrder !== null) {
+        return (
+          a.numericOrder - b.numericOrder ||
+          a.name.localeCompare(b.name)
+        );
+      }
+
+      if (a.numericOrder !== null) return -1;
+      if (b.numericOrder !== null) return 1;
+
+      return a.name.localeCompare(b.name);
+    });
+  }, [visibleSections]);
 
   const timetableDates = useMemo(
     () => getDatesBetween(exam?.startDate, exam?.endDate),
@@ -517,10 +548,6 @@ export default function ExaminationDetailsPage() {
     !["published", "archived", "completed"].includes(
       String(exam.status).toLowerCase()
     );
-
-  // =====================================================
-  // ADD SCHEDULE
-  // =====================================================
 
   async function handleAddSchedule(event) {
     event.preventDefault();
@@ -608,10 +635,6 @@ export default function ExaminationDetailsPage() {
     }
   }
 
-  // =====================================================
-  // LOADING AND ERROR STATES
-  // =====================================================
-
   if (loading) {
     return (
       <div className="flex min-h-72 items-center justify-center gap-3 text-sm text-slate-500">
@@ -660,13 +683,10 @@ export default function ExaminationDetailsPage() {
   }
 
   const status = String(exam.status || "draft").toLowerCase();
+
   const sections = Array.isArray(exam.sections)
     ? exam.sections
     : [];
-
-  // =====================================================
-  // PAGE
-  // =====================================================
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-6 pb-10">
@@ -678,14 +698,18 @@ export default function ExaminationDetailsPage() {
         >
           Dashboard
         </Link>
+
         <span>/</span>
+
         <Link
           href="/admin/examinations"
           className="hover:text-blue-700"
         >
           Examinations
         </Link>
+
         <span>/</span>
+
         <span className="text-blue-700">
           Examination Details
         </span>
@@ -728,6 +752,7 @@ export default function ExaminationDetailsPage() {
           <h2 className="text-base font-bold text-slate-900">
             Examination Overview
           </h2>
+
           <p className="mt-1 text-xs text-slate-500">
             Important information and configuration for this examination.
           </p>
@@ -739,26 +764,31 @@ export default function ExaminationDetailsPage() {
             value={exam.academicYear}
             icon={CalendarDays}
           />
+
           <InfoCard
             label="Examination Type"
             value={exam.examinationType}
             icon={BookOpen}
           />
+
           <InfoCard
             label="Start Date"
             value={formatDate(exam.startDate)}
             icon={CalendarDays}
           />
+
           <InfoCard
             label="End Date"
             value={formatDate(exam.endDate)}
             icon={Clock}
           />
+
           <InfoCard
             label="Participating Sections"
             value={sections.length}
             icon={Users}
           />
+
           <InfoCard
             label="Passing Rule"
             value={
@@ -768,16 +798,16 @@ export default function ExaminationDetailsPage() {
             }
             icon={ShieldCheck}
           />
+
           <InfoCard
             label="Created"
             value={formatDate(exam.createdAt)}
             icon={FileText}
           />
+
           <InfoCard
             label="Current Status"
-            value={
-              status.charAt(0).toUpperCase() + status.slice(1)
-            }
+            value={status.charAt(0).toUpperCase() + status.slice(1)}
             icon={CheckCircle2}
           />
         </div>
@@ -790,6 +820,7 @@ export default function ExaminationDetailsPage() {
             <h2 className="text-base font-bold text-slate-900">
               Participating Classes & Sections
             </h2>
+
             <p className="mt-1 text-xs text-slate-500">
               Classes and sections included in this examination.
             </p>
@@ -815,6 +846,7 @@ export default function ExaminationDetailsPage() {
               size={28}
               className="mx-auto text-slate-300"
             />
+
             <p className="mt-3 text-sm font-semibold text-slate-700">
               No participating sections found
             </p>
@@ -826,6 +858,7 @@ export default function ExaminationDetailsPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex items-center gap-2">
           <Info size={18} className="text-blue-700" />
+
           <h2 className="text-base font-bold text-slate-900">
             Examination Description
           </h2>
@@ -840,6 +873,7 @@ export default function ExaminationDetailsPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex items-center gap-2">
           <FileText size={18} className="text-blue-700" />
+
           <h2 className="text-base font-bold text-slate-900">
             Examination Instructions
           </h2>
@@ -859,13 +893,14 @@ export default function ExaminationDetailsPage() {
                 size={20}
                 className="text-blue-700"
               />
+
               <h2 className="text-base font-bold text-slate-900">
                 Examination Timetable
               </h2>
             </div>
 
             <p className="mt-1 text-xs text-slate-500">
-              Five class columns with their respective sections and groups.
+              Classes and their sections/groups are displayed dynamically from the examination configuration.
             </p>
           </div>
 
@@ -903,6 +938,7 @@ export default function ExaminationDetailsPage() {
               <ClipboardList size={15} />
               Total Schedules
             </div>
+
             <p className="mt-2 text-2xl font-bold text-slate-900">
               {scheduleData.schedules.length}
             </p>
@@ -913,6 +949,7 @@ export default function ExaminationDetailsPage() {
               <CalendarClock size={15} />
               Scheduled
             </div>
+
             <p className="mt-2 text-2xl font-bold text-blue-900">
               {scheduledCount}
             </p>
@@ -923,6 +960,7 @@ export default function ExaminationDetailsPage() {
               <CircleCheck size={15} />
               Completed
             </div>
+
             <p className="mt-2 text-2xl font-bold text-emerald-900">
               {completedCount}
             </p>
@@ -933,6 +971,7 @@ export default function ExaminationDetailsPage() {
               <X size={15} />
               Cancelled
             </div>
+
             <p className="mt-2 text-2xl font-bold text-red-900">
               {cancelledCount}
             </p>
@@ -955,6 +994,7 @@ export default function ExaminationDetailsPage() {
                   <h3 className="text-sm font-bold text-slate-900">
                     Add Examination Schedule
                   </h3>
+
                   <p className="mt-1 text-xs leading-5 text-slate-500">
                     Select a class, section/group, subject, date and examination time.
                   </p>
@@ -976,6 +1016,7 @@ export default function ExaminationDetailsPage() {
               className="space-y-5"
             >
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {/* CLASS AND SECTION */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Class & Section/Group{" "}
@@ -1008,6 +1049,7 @@ export default function ExaminationDetailsPage() {
                   </select>
                 </div>
 
+                {/* SUBJECT */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Subject <span className="text-red-500">*</span>
@@ -1043,12 +1085,14 @@ export default function ExaminationDetailsPage() {
                           ),
                         }}
                       />
+
                       Saved subject color:{" "}
                       {selectedSubject.color || "#2563EB"}
                     </div>
                   )}
                 </div>
 
+                {/* EXAM DATE */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Examination Date{" "}
@@ -1068,6 +1112,7 @@ export default function ExaminationDetailsPage() {
                   />
                 </div>
 
+                {/* ASSIGNED TEACHER */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Assigned Teacher
@@ -1112,6 +1157,7 @@ export default function ExaminationDetailsPage() {
                     )}
                 </div>
 
+                {/* START TIME */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Start Time{" "}
@@ -1129,6 +1175,7 @@ export default function ExaminationDetailsPage() {
                   />
                 </div>
 
+                {/* END TIME */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     End Time{" "}
@@ -1176,6 +1223,7 @@ export default function ExaminationDetailsPage() {
                       examClassSectionId: form.examClassSectionId,
                       examDate: form.examDate,
                     });
+
                     setScheduleError("");
                     setScheduleSuccess("");
                   }}
@@ -1213,7 +1261,7 @@ export default function ExaminationDetailsPage() {
             </h3>
 
             <p className="mt-1 text-xs text-slate-500">
-              Five class columns. Sections and groups appear inside their respective class.
+              Classes and sections are arranged dynamically using your school configuration.
             </p>
           </div>
 
@@ -1297,42 +1345,45 @@ export default function ExaminationDetailsPage() {
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[1450px] border-collapse text-left">
+              <table className="w-full min-w-[900px] border-collapse text-left">
                 <thead>
                   <tr className="bg-slate-50">
                     <th className="sticky left-0 z-20 w-[150px] min-w-[150px] border-b border-r border-slate-200 bg-slate-50 px-4 py-4 text-xs font-bold uppercase tracking-wide text-slate-600">
                       Exam Date
                     </th>
 
-                    {CLASS_COLUMNS.map((classNumber) => (
-                      <th
-                        key={classNumber}
-                        className="min-w-[260px] border-b border-r border-slate-200 px-4 py-4 text-center"
-                      >
-                        <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-sm font-bold text-blue-700">
-                          {classNumber}
-                        </div>
+                    {timetableClasses.map((classItem) => {
+                      const classSectionCount =
+                        visibleSections.filter(
+                          (section) =>
+                            getClassKey(section) === classItem.key
+                        ).length;
 
-                        <p className="mt-2 text-sm font-bold text-slate-800">
-                          Class {classNumber}
-                        </p>
+                      return (
+                        <th
+                          key={classItem.key}
+                          className="min-w-[260px] border-b border-r border-slate-200 px-4 py-4 text-center"
+                        >
+                          <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+                            <GraduationCap size={18} />
+                          </div>
 
-                        <p className="mt-1 text-[10px] font-medium text-slate-500">
-                          {visibleSections.filter(
-                            (section) =>
-                              getClassNumericOrder(section) === classNumber
-                          ).length}{" "}
-                          sections/groups
-                        </p>
-                      </th>
-                    ))}
+                          <p className="mt-2 text-sm font-bold text-slate-800">
+                            {classItem.name}
+                          </p>
+
+                          <p className="mt-1 text-[10px] font-medium text-slate-500">
+                            {classSectionCount} sections/groups
+                          </p>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
 
                 <tbody>
                   {timetableDates.map((date) => (
                     <tr key={date} className="align-top">
-                      {/* DATE COLUMN */}
                       <td className="sticky left-0 z-10 w-[150px] min-w-[150px] border-b border-r border-slate-200 bg-white px-4 py-4">
                         <p className="text-sm font-bold text-slate-800">
                           {formatDate(date, true)}
@@ -1343,12 +1394,11 @@ export default function ExaminationDetailsPage() {
                         </p>
                       </td>
 
-                      {/* EXACTLY FIVE CLASS COLUMNS */}
-                      {CLASS_COLUMNS.map((classNumber) => {
+                      {timetableClasses.map((classItem) => {
                         const classSections = visibleSections
                           .filter(
                             (section) =>
-                              getClassNumericOrder(section) === classNumber
+                              getClassKey(section) === classItem.key
                           )
                           .sort((a, b) =>
                             String(a.sectionName || "").localeCompare(
@@ -1360,33 +1410,20 @@ export default function ExaminationDetailsPage() {
 
                         return (
                           <td
-                            key={`${date}-class-${classNumber}`}
+                            key={`${date}-${classItem.key}`}
                             className="min-w-[260px] border-b border-r border-slate-200 bg-slate-50/40 p-2 align-top"
                           >
                             <div className="flex min-h-[120px] flex-col gap-2">
-                              {classSections.length > 0 ? (
-                                classSections.map((section) => (
-                                  <SectionTimetableGroup
-                                    key={section.examClassSectionId}
-                                    section={section}
-                                    date={date}
-                                    schedules={scheduleData.schedules}
-                                    canManage={canManageSchedules}
-                                    onAdd={openScheduleForm}
-                                  />
-                                ))
-                              ) : (
-                                <div className="flex min-h-[100px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white text-center">
-                                  <GraduationCap
-                                    size={20}
-                                    className="text-slate-300"
-                                  />
-
-                                  <p className="mt-2 text-[11px] font-medium text-slate-400">
-                                    No participating sections
-                                  </p>
-                                </div>
-                              )}
+                              {classSections.map((section) => (
+                                <SectionTimetableGroup
+                                  key={section.examClassSectionId}
+                                  section={section}
+                                  date={date}
+                                  schedules={scheduleData.schedules}
+                                  canManage={canManageSchedules}
+                                  onAdd={openScheduleForm}
+                                />
+                              ))}
                             </div>
                           </td>
                         );
@@ -1397,7 +1434,7 @@ export default function ExaminationDetailsPage() {
                   {timetableDates.length === 0 && (
                     <tr>
                       <td
-                        colSpan={CLASS_COLUMNS.length + 1}
+                        colSpan={timetableClasses.length + 1}
                         className="px-5 py-12 text-center text-sm text-slate-500"
                       >
                         No examination dates are configured.
