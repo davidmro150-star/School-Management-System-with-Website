@@ -1,9 +1,9 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import MarksComponentsEditor from "@/components/admin/examinations/MarksComponentsEditor";
 import {
   ArrowLeft,
   BookOpen,
@@ -376,8 +376,7 @@ export default function ExaminationDetailsPage() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Unable to load examination schedules."
+        throw new Error(          result.message || "Unable to load examination schedules."
         );
       }
 
@@ -757,8 +756,7 @@ export default function ExaminationDetailsPage() {
             Important information and configuration for this examination.
           </p>
         </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <InfoCard
             label="Academic Year"
             value={exam.academicYear}
@@ -1136,8 +1134,7 @@ export default function ExaminationDetailsPage() {
                       No teacher assigned
                     </option>
 
-                    {availableTeacherAssignments.map(
-                      (assignment) => (
+                    {availableTeacherAssignments.map(                      (assignment) => (
                         <option
                           key={assignment.id}
                           value={assignment.id}
@@ -1464,6 +1461,13 @@ export default function ExaminationDetailsPage() {
           </div>
         )}
       </section>
+
+      {/* MARKS COMPONENT CONFIGURATION */}
+      <MarksComponentsEditor
+        examinationId={examinationId}
+        schedules={scheduleData.schedules}
+        canManage={Boolean(canManageSchedules)}
+      />
     </div>
   );
 }
