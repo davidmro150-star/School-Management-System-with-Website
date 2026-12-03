@@ -3,7 +3,6 @@ import {
   and,
   asc,
   eq,
-  inArray,
   isNull,
 } from "drizzle-orm";
 
@@ -54,7 +53,9 @@ function canAccessMarks(role) {
 }
 
 function isLockedExamination(status) {
-  return ["completed", "published", "archived"].includes(status);
+  return ["completed", "published", "archived"].includes(
+    String(status || "").toLowerCase()
+  );
 }
 
 async function getScheduleContext(examinationId, scheduleId) {
@@ -249,7 +250,10 @@ export async function GET(request, { params }) {
     const user = permission.user;
 
     if (!canAccessMarks(user.role)) {
-      return jsonError("You do not have permission to access marks entry.", 403);
+      return jsonError(
+        "You do not have permission to access marks entry.",
+        403
+      );
     }
 
     const { examinationId, scheduleId } =
@@ -320,38 +324,38 @@ export async function GET(request, { params }) {
 
       return {
         ...student,
-
         marks: existing?.componentMarks || {},
-
         totalMarks: existing?.totalMarks ?? null,
-
         marksStatus: existing?.status || "draft",
-
         remarks: existing?.remarks || "",
-
         marksRecordId: existing?.id || null,
-
         submittedAt: existing?.submittedAt || null,
-
         approvedAt: existing?.approvedAt || null,
       };
     });
 
-    const submittedCount = existingMarks.filter(
-      (item) => item.status === "submitted"
+    const activeRosterStatuses = studentsWithMarks.map(
+      (student) => student.marksStatus
+    );
+
+    const submittedCount = activeRosterStatuses.filter(
+      (status) => status === "submitted"
     ).length;
 
-    const approvedCount = existingMarks.filter(
-      (item) => item.status === "approved"
+    const approvedCount = activeRosterStatuses.filter(
+      (status) => status === "approved"
     ).length;
 
-    const draftCount = existingMarks.filter(
-      (item) => item.status === "draft"
+    const draftCount = activeRosterStatuses.filter(
+      (status) => status === "draft"
+    ).length;
+
+    const notEnteredCount = studentsWithMarks.filter(
+      (student) => !marksMap.has(student.enrollmentId)
     ).length;
 
     return Response.json({
       success: true,
-
       data: {
         examination: {
           id: record.examinationId,
@@ -381,7 +385,6 @@ export async function GET(request, { params }) {
         },
 
         components,
-
         students: studentsWithMarks,
 
         summary: {
@@ -390,8 +393,7 @@ export async function GET(request, { params }) {
           draft: draftCount,
           submitted: submittedCount,
           approved: approvedCount,
-          notEntered:
-            studentsList.length - existingMarks.length,
+          notEntered: notEnteredCount,
         },
 
         canEdit:
@@ -411,20 +413,6 @@ export async function GET(request, { params }) {
 
 // =====================================================
 // PUT: SAVE OR SUBMIT MARKS
-//
-// Body:
-// {
-//   "action": "save" | "submit",
-//   "marks": [
-//     {
-//       "studentEnrollmentId": "...",
-//       "componentMarks": {
-//         "component-id": 75
-//       },
-//       "remarks": ""
-//     }
-//   ]
-// }
 // =====================================================
 
 export async function PUT(request, { params }) {
@@ -442,7 +430,10 @@ export async function PUT(request, { params }) {
     const user = permission.user;
 
     if (!canAccessMarks(user.role)) {
-      return jsonError("You do not have permission to update marks.", 403);
+      return jsonError(
+        "You do not have permission to update marks.",
+        403
+      );
     }
 
     const { examinationId, scheduleId } =
@@ -488,7 +479,17 @@ export async function PUT(request, { params }) {
       );
     }
 
-    const body = await request.json();
+    let body;
+
+    try {
+      body = await request.json();
+    } catch {
+      return jsonError("Invalid request body.");
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonError("Invalid request body.");
+    }
 
     const action = String(body.action || "save").trim();
 
@@ -521,12 +522,18 @@ export async function PUT(request, { params }) {
       record.academicYear
     );
 
+    if (studentsList.length === 0) {
+      return jsonError(
+        "There are no active students in this examination class section.",
+        409
+      );
+    }
+
     const enrollmentIds = new Set(
       studentsList.map((student) => student.enrollmentId)
     );
 
     const submittedEnrollmentIds = new Set();
-
     const normalizedMarks = [];
 
     for (const item of body.marks) {
@@ -565,7 +572,6 @@ export async function PUT(request, { params }) {
       }
 
       const normalizedComponentMarks = {};
-
       let totalMarks = 0;
       let enteredComponentCount = 0;
 
@@ -578,22 +584,32 @@ export async function PUT(request, { params }) {
           );
         }
 
-        if (
-          rawValue === "" ||
+        const isBlank =
           rawValue === null ||
-          rawValue === undefined
-        ) {
+          rawValue === undefined ||
+          (typeof rawValue === "string" &&
+            rawValue.trim() === "");
+
+        if (isBlank) {
           continue;
         }
 
-        const value = Number(rawValue);
+        if (
+          typeof rawValue !== "number" &&
+          typeof rawValue !== "string"
+        ) {
+          return jsonError(
+            "Marks must be valid whole numbers."
+          );
+        }
 
+        const value = Number(rawValue);
         const component = componentMap.get(componentId);
 
         if (
-          !Number.isInteger(value) ||
+          !Number.isSafeInteger(value) ||
           value < 0 ||
-          value > component.fullMarks
+          value > Number(component.fullMarks)
         ) {
           return jsonError(
             `Marks for ${component.name} must be a whole number between 0 and ${component.fullMarks}.`
@@ -601,7 +617,6 @@ export async function PUT(request, { params }) {
         }
 
         normalizedComponentMarks[componentId] = value;
-
         totalMarks += value;
         enteredComponentCount += 1;
       }
@@ -619,6 +634,14 @@ export async function PUT(request, { params }) {
             );
           }
         }
+      }
+
+      if (
+        item.remarks !== undefined &&
+        item.remarks !== null &&
+        typeof item.remarks !== "string"
+      ) {
+        return jsonError("Invalid student remarks.");
       }
 
       const remarks = String(item.remarks || "").trim();
@@ -641,6 +664,7 @@ export async function PUT(request, { params }) {
     const now = new Date();
 
     const result = await db.transaction(async (tx) => {
+      // Lock all existing records for this schedule.
       const existingRows = await tx
         .select({
           id: examMarks.id,
@@ -651,15 +675,7 @@ export async function PUT(request, { params }) {
         })
         .from(examMarks)
         .where(
-          and(
-            eq(examMarks.examScheduleId, scheduleId),
-            inArray(
-              examMarks.studentEnrollmentId,
-              normalizedMarks.map(
-                (item) => item.studentEnrollmentId
-              )
-            )
-          )
+          eq(examMarks.examScheduleId, scheduleId)
         )
         .for("update");
 
@@ -670,6 +686,7 @@ export async function PUT(request, { params }) {
         ])
       );
 
+      // Never overwrite submitted or approved records.
       for (const item of normalizedMarks) {
         const existing = existingMap.get(
           item.studentEnrollmentId
@@ -683,6 +700,30 @@ export async function PUT(request, { params }) {
           throw new Error(
             "SUBMITTED_OR_APPROVED_MARKS_LOCKED"
           );
+        }
+      }
+
+      // Submission must cover every active student.
+      // Already submitted or approved students count as complete.
+      if (action === "submit") {
+        for (const student of studentsList) {
+          const enrollmentId = student.enrollmentId;
+
+          const includedInRequest =
+            submittedEnrollmentIds.has(enrollmentId);
+
+          const existing = existingMap.get(enrollmentId);
+
+          const alreadyLocked =
+            existing?.status === "submitted" ||
+            existing?.status === "approved" ||
+            Boolean(existing?.approvedAt);
+
+          if (!includedInRequest && !alreadyLocked) {
+            throw new Error(
+              "INCOMPLETE_CLASS_REGISTER"
+            );
+          }
         }
       }
 
@@ -743,12 +784,10 @@ export async function PUT(request, { params }) {
 
     return Response.json({
       success: true,
-
       message:
         action === "submit"
           ? "Marks submitted successfully."
           : "Marks saved successfully.",
-
       data: {
         savedCount: result.length,
         status: action === "submit" ? "submitted" : "draft",
@@ -761,6 +800,13 @@ export async function PUT(request, { params }) {
     ) {
       return jsonError(
         "Some marks have already been submitted or approved. They cannot be edited.",
+        409
+      );
+    }
+
+    if (error?.message === "INCOMPLETE_CLASS_REGISTER") {
+      return jsonError(
+        "The class register is incomplete. Save marks for every student before submitting the register.",
         409
       );
     }
