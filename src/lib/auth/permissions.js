@@ -19,18 +19,14 @@ const statement = {
     "deactivate",
   ],
 
-  // Student profile management.
   students: ["create", "read", "update", "delete", "export", "promote"],
 
-  // Student enrollment, transfer, and promotion management.
   enrollments: ["create", "read", "transfer", "promote"],
 
   guardians: ["create", "read", "update", "delete"],
   admissions: ["create", "read", "update", "approve", "reject"],
   staff: ["create", "read", "update", "delete"],
 
-  // Academic management permissions.
-  // "manage" is used by subject and teacher assignment APIs.
   academics: [
     "create",
     "read",
@@ -43,7 +39,10 @@ const statement = {
   attendance: ["mark", "read", "update", "correct", "export"],
   fees: ["create", "read", "update", "refund", "waive", "export"],
   examinations: ["create", "read", "update", "delete", "publish"],
-  results: ["create", "read", "update", "publish", "export"],
+
+  // Dedicated approval permission for submitted examination marks.
+  results: ["create", "read", "update", "approve", "publish", "export"],
+
   website: ["create", "read", "update", "delete", "publish"],
   media: ["upload", "read", "delete"],
   library: ["create", "read", "update", "delete", "issue", "return"],
@@ -69,9 +68,7 @@ export const rolePermissionMap = {
     dashboard: ["read"],
 
     students: ["create", "read", "update", "export"],
-
     enrollments: ["create", "read", "transfer", "promote"],
-
     guardians: ["read"],
     admissions: ["read", "approve", "reject"],
     staff: ["create", "read", "update", "delete"],
@@ -87,7 +84,16 @@ export const rolePermissionMap = {
     attendance: ["mark", "read", "correct", "export"],
     fees: ["read"],
     examinations: ["create", "read", "update", "publish"],
-    results: ["create", "read", "update", "publish", "export"],
+
+    results: [
+      "create",
+      "read",
+      "update",
+      "approve",
+      "publish",
+      "export",
+    ],
+
     website: ["create", "read", "update", "publish"],
     media: ["upload", "read"],
     reports: ["read", "export"],
