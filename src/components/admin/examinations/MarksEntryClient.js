@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+
 import {
   ArrowLeft,
   CheckCircle2,
@@ -18,20 +19,46 @@ import {
 function formatDate(value) {
   if (!value) return "—";
 
-  return new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString(
-    "en-GB",
-    {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    }
-  );
+  return new Date(
+    `${String(value).slice(0, 10)}T00:00:00`
+  ).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 function getStudentName(student) {
   return [student.firstName, student.lastName]
     .filter(Boolean)
     .join(" ");
+}
+
+function isBlank(value) {
+  return (
+    value === "" ||
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim() === "")
+  );
+}
+
+function validateMark(value, component) {
+  if (isBlank(value)) {
+    return null;
+  }
+
+  const numericValue = Number(value);
+
+  if (
+    !Number.isSafeInteger(numericValue) ||
+    numericValue < 0 ||
+    numericValue > Number(component.fullMarks)
+  ) {
+    return `Marks for ${component.name} must be a whole number between 0 and ${component.fullMarks}.`;
+  }
+
+  return null;
 }
 
 export default function MarksEntryClient({
@@ -53,54 +80,76 @@ export default function MarksEntryClient({
     [examinationId, scheduleId]
   );
 
-  const loadRegister = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      setSuccess("");
+  // =====================================================
+  // LOAD MARKS REGISTER
+  // =====================================================
 
-      const response = await fetch(apiUrl, {
-        cache: "no-store",
-      });
+  const loadRegister = useCallback(
+    async ({ preserveSuccess = false } = {}) => {
+      try {
+        setLoading(true);
+        setError("");
 
-      const result = await response.json();
+        if (!preserveSuccess) {
+          setSuccess("");
+        }
 
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Unable to load marks register."
+        const response = await fetch(apiUrl, {
+          cache: "no-store",
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || "Unable to load marks register."
+          );
+        }
+
+        const register = result.data;
+
+        setData(register);
+
+        const initialMarks = {};
+
+        for (const student of register.students || []) {
+          initialMarks[student.enrollmentId] = {
+            componentMarks: Object.fromEntries(
+              (register.components || []).map((component) => [
+                component.id,
+                student.marks?.[component.id] ?? "",
+              ])
+            ),
+
+            remarks: student.remarks || "",
+
+            status: student.marksStatus || "draft",
+          };
+        }
+
+        setMarks(initialMarks);
+
+        return true;
+      } catch (err) {
+        setError(
+          err.message || "Unable to load marks register."
         );
+
+        return false;
+      } finally {
+        setLoading(false);
       }
-
-      const register = result.data;
-
-      setData(register);
-
-      const initialMarks = {};
-
-      for (const student of register.students || []) {
-        initialMarks[student.enrollmentId] = {
-          componentMarks: Object.fromEntries(
-            register.components.map((component) => [
-              component.id,
-              student.marks?.[component.id] ?? "",
-            ])
-          ),
-          remarks: student.remarks || "",
-          status: student.marksStatus || "draft",
-        };
-      }
-
-      setMarks(initialMarks);
-    } catch (err) {
-      setError(err.message || "Unable to load marks register.");
-    } finally {
-      setLoading(false);
-    }
-  }, [apiUrl]);
+    },
+    [apiUrl]
+  );
 
   useEffect(() => {
     loadRegister();
   }, [loadRegister]);
+
+  // =====================================================
+  // UPDATE STUDENT MARKS
+  // =====================================================
 
   function updateComponentMark(
     enrollmentId,
@@ -109,8 +158,10 @@ export default function MarksEntryClient({
   ) {
     setMarks((previous) => ({
       ...previous,
+
       [enrollmentId]: {
         ...previous[enrollmentId],
+
         componentMarks: {
           ...previous[enrollmentId]?.componentMarks,
           [componentId]: value,
@@ -125,6 +176,7 @@ export default function MarksEntryClient({
   function updateRemarks(enrollmentId, value) {
     setMarks((previous) => ({
       ...previous,
+
       [enrollmentId]: {
         ...previous[enrollmentId],
         remarks: value,
@@ -134,6 +186,10 @@ export default function MarksEntryClient({
     setError("");
     setSuccess("");
   }
+
+  // =====================================================
+  // EDITABLE STUDENTS
+  // =====================================================
 
   const editableStudents = useMemo(() => {
     if (!data) return [];
@@ -146,6 +202,10 @@ export default function MarksEntryClient({
     );
   }, [data]);
 
+  // =====================================================
+  // MARKS PROGRESS
+  // =====================================================
+
   const totalEntered = useMemo(() => {
     if (!data) return 0;
 
@@ -153,9 +213,10 @@ export default function MarksEntryClient({
       const row = marks[student.enrollmentId];
 
       return data.components.some((component) => {
-        const value = row?.componentMarks?.[component.id];
+        const value =
+          row?.componentMarks?.[component.id];
 
-        return value !== "" && value !== null && value !== undefined;
+        return !isBlank(value);
       });
     }).length;
   }, [data, marks]);
@@ -166,60 +227,104 @@ export default function MarksEntryClient({
     if (!row || !data) return 0;
 
     return data.components.reduce((total, component) => {
-      const value = row.componentMarks?.[component.id];
+      const value =
+        row.componentMarks?.[component.id];
 
-      if (value === "" || value === null || value === undefined) {
+      if (isBlank(value)) {
         return total;
       }
 
-      return total + Number(value);
+      const numericValue = Number(value);
+
+      return Number.isFinite(numericValue)
+        ? total + numericValue
+        : total;
     }, 0);
   };
 
   const isStudentEditable = (student) => {
     return (
       data?.canEdit &&
-      !["submitted", "approved"].includes(student.marksStatus)
+      !["submitted", "approved"].includes(
+        student.marksStatus
+      )
     );
   };
 
+  // =====================================================
+  // FRONTEND VALIDATION
+  // =====================================================
+
+  function validateMarks(action) {
+    if (!data || !data.components.length) {
+      return "No marks components are configured for this subject.";
+    }
+
+    for (const student of editableStudents) {
+      const row = marks[student.enrollmentId];
+
+      for (const component of data.components) {
+        const value =
+          row?.componentMarks?.[component.id];
+
+        if (action === "submit" && isBlank(value)) {
+          return `Complete all components for ${getStudentName(
+            student
+          )} before submitting. Missing: ${component.name}.`;
+        }
+
+        const validationError = validateMark(
+          value,
+          component
+        );
+
+        if (validationError) {
+          return `${getStudentName(student)}: ${validationError}`;
+        }
+      }
+
+      const remarks = row?.remarks || "";
+
+      if (remarks.length > 2000) {
+        return `Remarks for ${getStudentName(
+          student
+        )} cannot exceed 2,000 characters.`;
+      }
+    }
+
+    return "";
+  }
+
+  // =====================================================
+  // SAVE OR SUBMIT MARKS
+  // =====================================================
+
   async function saveMarks(action) {
-    if (!data || saving || !data.canEdit) return;
+    if (!data || saving || !data.canEdit) {
+      return;
+    }
 
     if (editableStudents.length === 0) {
       setError("There are no editable student marks to save.");
       return;
     }
 
+    const validationError = validateMarks(action);
+
+    if (validationError) {
+      setError(validationError);
+      setSuccess("");
+      return;
+    }
+
     if (action === "submit") {
-      const incompleteStudent = editableStudents.find((student) => {
-        const row = marks[student.enrollmentId];
-
-        return data.components.some((component) => {
-          const value = row?.componentMarks?.[component.id];
-
-          return (
-            value === "" ||
-            value === null ||
-            value === undefined
-          );
-        });
-      });
-
-      if (incompleteStudent) {
-        setError(
-          `Complete all components for ${getStudentName(
-            incompleteStudent
-          )} before submitting.`
-        );
-        return;
-      }
-
       const confirmed = window.confirm(
         "Submit marks for all currently editable students? Submitted marks cannot be edited."
       );
 
-      if (!confirmed) return;
+      if (!confirmed) {
+        return;
+      }
     }
 
     try {
@@ -229,12 +334,15 @@ export default function MarksEntryClient({
 
       const payload = {
         action,
+
         marks: editableStudents.map((student) => {
           const row = marks[student.enrollmentId];
 
           return {
             studentEnrollmentId: student.enrollmentId,
+
             componentMarks: row?.componentMarks || {},
+
             remarks: row?.remarks || "",
           };
         }),
@@ -242,9 +350,11 @@ export default function MarksEntryClient({
 
       const response = await fetch(apiUrl, {
         method: "PUT",
+
         headers: {
           "Content-Type": "application/json",
         },
+
         body: JSON.stringify(payload),
       });
 
@@ -256,15 +366,31 @@ export default function MarksEntryClient({
         );
       }
 
-      setSuccess(result.message || "Marks saved successfully.");
+      // Reload the latest register without clearing the
+      // success message during the refresh.
+      const refreshed = await loadRegister({
+        preserveSuccess: true,
+      });
 
-      await loadRegister();
+      if (refreshed) {
+        setSuccess(
+          result.message ||
+            (action === "submit"
+              ? "Marks submitted successfully."
+              : "Marks saved successfully.")
+        );
+      }
     } catch (err) {
       setError(err.message || "Unable to save marks.");
+      setSuccess("");
     } finally {
       setSaving(false);
     }
   }
+
+  // =====================================================
+  // LOADING STATE
+  // =====================================================
 
   if (loading) {
     return (
@@ -276,6 +402,10 @@ export default function MarksEntryClient({
       </div>
     );
   }
+
+  // =====================================================
+  // ERROR STATE
+  // =====================================================
 
   if (error && !data) {
     return (
@@ -294,7 +424,7 @@ export default function MarksEntryClient({
 
         <button
           type="button"
-          onClick={loadRegister}
+          onClick={() => loadRegister()}
           className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
         >
           Try Again
@@ -303,13 +433,28 @@ export default function MarksEntryClient({
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    return null;
+  }
 
-  const { examination, schedule, class: classInfo, subject, components, students, summary } = data;
+  const {
+    examination,
+    schedule,
+    class: classInfo,
+    subject,
+    components,
+    students,
+    summary,
+  } = data;
+
+  // =====================================================
+  // PAGE
+  // =====================================================
 
   return (
     <div className="mx-auto w-full max-w-[1500px] space-y-6 pb-10">
       {/* PAGE HEADER */}
+
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <Link
@@ -333,7 +478,11 @@ export default function MarksEntryClient({
           <button
             type="button"
             onClick={() => saveMarks("save")}
-            disabled={saving || !data.canEdit || editableStudents.length === 0}
+            disabled={
+              saving ||
+              !data.canEdit ||
+              editableStudents.length === 0
+            }
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? (
@@ -341,22 +490,33 @@ export default function MarksEntryClient({
             ) : (
               <Save size={16} />
             )}
+
             Save Draft
           </button>
 
           <button
             type="button"
             onClick={() => saveMarks("submit")}
-            disabled={saving || !data.canEdit || editableStudents.length === 0}
+            disabled={
+              saving ||
+              !data.canEdit ||
+              editableStudents.length === 0
+            }
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Send size={16} />
+            {saving ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Send size={16} />
+            )}
+
             Submit Marks
           </button>
         </div>
       </div>
 
       {/* EXAMINATION INFORMATION */}
+
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <InfoCard
           label="Examination"
@@ -384,25 +544,48 @@ export default function MarksEntryClient({
       </section>
 
       {/* SUMMARY */}
+
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <SummaryCard label="Total Students" value={summary.totalStudents} />
-        <SummaryCard label="Marks Started" value={totalEntered} />
-        <SummaryCard label="Submitted" value={summary.submitted} />
-        <SummaryCard label="Approved" value={summary.approved} />
+        <SummaryCard
+          label="Total Students"
+          value={summary.totalStudents}
+        />
+
+        <SummaryCard
+          label="Marks Started"
+          value={totalEntered}
+        />
+
+        <SummaryCard
+          label="Submitted"
+          value={summary.submitted}
+        />
+
+        <SummaryCard
+          label="Approved"
+          value={summary.approved}
+        />
       </section>
 
       {/* FEEDBACK */}
+
       {error && (
         <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <AlertCircle size={17} className="mt-0.5 shrink-0" />
-          {error}
+          <AlertCircle
+            size={17}
+            className="mt-0.5 shrink-0"
+          />
+          <span>{error}</span>
         </div>
       )}
 
       {success && (
         <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          <CheckCircle2 size={17} className="mt-0.5 shrink-0" />
-          {success}
+          <CheckCircle2
+            size={17}
+            className="mt-0.5 shrink-0"
+          />
+          <span>{success}</span>
         </div>
       )}
 
@@ -413,14 +596,17 @@ export default function MarksEntryClient({
       )}
 
       {/* MARKS TABLE */}
+
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-bold text-slate-900">
               Student Marks Register
             </h2>
+
             <p className="mt-1 text-xs text-slate-500">
-              Academic year {examination.academicYear} · {components.length} mark components
+              Academic year {examination.academicYear} ·{" "}
+              {components.length} mark components
             </p>
           </div>
 
@@ -435,12 +621,15 @@ export default function MarksEntryClient({
               size={32}
               className="mx-auto mb-3 text-slate-300"
             />
+
             <h3 className="font-semibold text-slate-800">
               No mark components configured
             </h3>
+
             <p className="mt-1 text-sm text-slate-500">
               Configure components for this subject from the examination details page first.
             </p>
+
             <Link
               href={`/admin/examinations/${examinationId}`}
               className="mt-4 inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
@@ -454,9 +643,11 @@ export default function MarksEntryClient({
               size={32}
               className="mx-auto mb-3 text-slate-300"
             />
+
             <h3 className="font-semibold text-slate-800">
               No active students found
             </h3>
+
             <p className="mt-1 text-sm text-slate-500">
               There are no active enrollments for this class section and academic year.
             </p>
@@ -482,8 +673,10 @@ export default function MarksEntryClient({
                       <div className="text-slate-700">
                         {component.name}
                       </div>
+
                       <div className="mt-1 text-[10px] font-medium normal-case tracking-normal text-slate-400">
-                        Full: {component.fullMarks} · Pass: {component.passMarks}
+                        Full: {component.fullMarks} · Pass:{" "}
+                        {component.passMarks}
                       </div>
                     </th>
                   ))}
@@ -501,19 +694,25 @@ export default function MarksEntryClient({
               <tbody>
                 {students.map((student, index) => {
                   const editable = isStudentEditable(student);
-                  const total = calculateTotal(student.enrollmentId);
+
+                  const total = calculateTotal(
+                    student.enrollmentId
+                  );
 
                   return (
                     <tr
                       key={student.enrollmentId}
                       className={`text-sm ${
-                        index % 2 === 0 ? "bg-white" : "bg-slate-50/50"
+                        index % 2 === 0
+                          ? "bg-white"
+                          : "bg-slate-50/50"
                       } hover:bg-blue-50/40`}
                     >
                       <td className="sticky left-0 z-10 border-b border-r border-slate-200 bg-inherit px-4 py-3">
                         <div className="font-semibold text-slate-800">
                           {getStudentName(student)}
                         </div>
+
                         <div className="mt-1 text-[11px] text-slate-400">
                           {student.admissionNumber}
                         </div>
@@ -525,9 +724,8 @@ export default function MarksEntryClient({
 
                       {components.map((component) => {
                         const value =
-                          marks[student.enrollmentId]?.componentMarks?.[
-                            component.id
-                          ] ?? "";
+                          marks[student.enrollmentId]
+                            ?.componentMarks?.[component.id] ?? "";
 
                         return (
                           <td
@@ -549,7 +747,9 @@ export default function MarksEntryClient({
                                 )
                               }
                               placeholder="—"
-                              aria-label={`${component.name} marks for ${getStudentName(student)}`}
+                              aria-label={`${component.name} marks for ${getStudentName(
+                                student
+                              )}`}
                               className="w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-center text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-500"
                             />
                           </td>
@@ -578,6 +778,7 @@ export default function MarksEntryClient({
             <span>
               Enter whole-number marks between 0 and each component's full marks.
             </span>
+
             <span>
               Submitted and approved records are read-only.
             </span>
@@ -586,29 +787,46 @@ export default function MarksEntryClient({
       </section>
 
       {/* BOTTOM ACTIONS */}
+
       {students.length > 0 && data.canEdit && (
         <div className="flex flex-col justify-end gap-2 sm:flex-row">
           <button
             type="button"
             onClick={() => saveMarks("save")}
-            disabled={saving || editableStudents.length === 0}
+            disabled={
+              saving || editableStudents.length === 0
+            }
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            <Save size={16} />
+            {saving ? (
+              <Loader2
+                size={16}
+                className="animate-spin"
+              />
+            ) : (
+              <Save size={16} />
+            )}
+
             Save Draft
           </button>
 
           <button
             type="button"
             onClick={() => saveMarks("submit")}
-            disabled={saving || editableStudents.length === 0}
+            disabled={
+              saving || editableStudents.length === 0
+            }
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {saving ? (
-              <Loader2 size={16} className="animate-spin" />
+              <Loader2
+                size={16}
+                className="animate-spin"
+              />
             ) : (
               <Send size={16} />
             )}
+
             Submit Marks
           </button>
         </div>
@@ -617,15 +835,21 @@ export default function MarksEntryClient({
   );
 }
 
+// =====================================================
+// INFORMATION CARD
+// =====================================================
+
 function InfoCard({ label, value, icon }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex items-center gap-2 text-slate-400">
         {icon}
+
         <span className="text-[11px] font-bold uppercase tracking-wide">
           {label}
         </span>
       </div>
+
       <p className="mt-2 truncate text-sm font-bold text-slate-800">
         {value || "—"}
       </p>
@@ -633,16 +857,27 @@ function InfoCard({ label, value, icon }) {
   );
 }
 
+// =====================================================
+// SUMMARY CARD
+// =====================================================
+
 function SummaryCard({ label, value }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <p className="text-xs font-semibold text-slate-500">{label}</p>
+      <p className="text-xs font-semibold text-slate-500">
+        {label}
+      </p>
+
       <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">
         {value ?? 0}
       </p>
     </div>
   );
 }
+
+// =====================================================
+// MARKS STATUS
+// =====================================================
 
 function StatusLabel({ status }) {
   const styles = {
