@@ -244,7 +244,11 @@ const navigationByRole = {
     {
       title: "MY TEACHING",
       items: [
-        { label: "My Classes", icon: School },
+      {
+  label: "My Classes",
+  href: "/admin/my-classes",
+  icon: School,
+},
         { label: "My Students", href: "/admin/students", icon: Users },
         {
           label: "Attendance",
@@ -533,8 +537,10 @@ export default function AdminShell({ children }) {
             : pathname.startsWith("/admin/enrollments/")
               ? "Enrollment Details"
               : pathname === "/admin/attendance"
-                ? "Attendance"
-                : pathname === "/admin/subjects"
+  ? "Attendance"
+  : pathname === "/admin/my-classes"
+    ? "My Classes"
+    : pathname === "/admin/subjects"
                   ? "Subject Management"
                   : pathname.startsWith("/admin/subjects/")
                     ? "Subject Management"

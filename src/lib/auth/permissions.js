@@ -19,14 +19,24 @@ const statement = {
     "deactivate",
   ],
 
-  students: ["create", "read", "update", "delete", "export", "promote"],
+  // Student profile management.
+  students: [
+    "create",
+    "read",
+    "update",
+    "delete",
+    "export",
+    "promote",
+  ],
 
+  // Student enrollment, transfer, and promotion.
   enrollments: ["create", "read", "transfer", "promote"],
 
   guardians: ["create", "read", "update", "delete"],
   admissions: ["create", "read", "update", "approve", "reject"],
   staff: ["create", "read", "update", "delete"],
 
+  // Academic management.
   academics: [
     "create",
     "read",
@@ -37,11 +47,20 @@ const statement = {
   ],
 
   attendance: ["mark", "read", "update", "correct", "export"],
+
   fees: ["create", "read", "update", "refund", "waive", "export"],
+
   examinations: ["create", "read", "update", "delete", "publish"],
 
-  // Dedicated approval permission for submitted examination marks.
-  results: ["create", "read", "update", "approve", "publish", "export"],
+  // Examination results and marks approval.
+  results: [
+    "create",
+    "read",
+    "update",
+    "approve",
+    "publish",
+    "export",
+  ],
 
   website: ["create", "read", "update", "delete", "publish"],
   media: ["upload", "read", "delete"],
@@ -53,6 +72,10 @@ const statement = {
 };
 
 export const ac = createAccessControl(statement);
+
+// =====================================================
+// ROLE PERMISSIONS
+// =====================================================
 
 export const rolePermissionMap = {
   // 1. Super Admin: Full system access.
@@ -68,9 +91,13 @@ export const rolePermissionMap = {
     dashboard: ["read"],
 
     students: ["create", "read", "update", "export"],
+
     enrollments: ["create", "read", "transfer", "promote"],
+
     guardians: ["read"],
+
     admissions: ["read", "approve", "reject"],
+
     staff: ["create", "read", "update", "delete"],
 
     academics: [
@@ -82,9 +109,12 @@ export const rolePermissionMap = {
     ],
 
     attendance: ["mark", "read", "correct", "export"],
+
     fees: ["read"],
+
     examinations: ["create", "read", "update", "publish"],
 
+    // Principal can review and approve submitted marks.
     results: [
       "create",
       "read",
@@ -95,44 +125,68 @@ export const rolePermissionMap = {
     ],
 
     website: ["create", "read", "update", "publish"],
+
     media: ["upload", "read"],
+
     reports: ["read", "export"],
   },
 
   // 3. Teacher: Assigned student and academic access.
   teacher: {
     dashboard: ["read"],
+
     students: ["create", "read"],
+
     academics: ["read"],
+
     attendance: ["mark", "read"],
+
     examinations: ["read"],
+
+    // Teachers can enter, read, and update their assigned marks.
+    // They cannot approve or publish results.
     results: ["create", "read", "update"],
+
     website: ["read"],
+
     library: ["read"],
   },
 
   // 4. Student: Own academic information only.
   student: {
     dashboard: ["read"],
+
     academics: ["read"],
+
     attendance: ["read"],
+
     examinations: ["read"],
+
     results: ["read"],
+
     website: ["read"],
+
     library: ["read"],
   },
 
   // 5. Accountant: Student records and financial management.
   accountant: {
     dashboard: ["read"],
+
     students: ["create", "read"],
+
     academics: ["read"],
+
     fees: [...statement.fees],
+
     reports: ["read", "export"],
   },
 };
 
-// Convert permission definitions into Better Auth roles.
+// =====================================================
+// BETTER AUTH ROLE DEFINITIONS
+// =====================================================
+
 function createRole(grants = {}) {
   const permissions = Object.fromEntries(
     Object.keys(statement).map((resource) => [
@@ -151,13 +205,24 @@ export const roleDefinitions = Object.fromEntries(
   ])
 );
 
-// Server-side permission checker.
+// =====================================================
+// SERVER-SIDE PERMISSION CHECKER
+// =====================================================
+
 export function hasRolePermission(role, resource, action) {
-  if (!role || !resource || !action) {
+  if (
+    typeof role !== "string" ||
+    typeof resource !== "string" ||
+    typeof action !== "string"
+  ) {
     return false;
   }
 
-  return (
-    rolePermissionMap[role]?.[resource]?.includes(action) ?? false
-  );
+  const allowedActions = statement[resource];
+
+  if (!allowedActions || !allowedActions.includes(action)) {
+    return false;
+  }
+
+  return rolePermissionMap[role]?.[resource]?.includes(action) ?? false;
 }
