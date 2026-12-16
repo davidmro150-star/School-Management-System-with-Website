@@ -255,7 +255,7 @@ const navigationByRole = {
   href: "/admin/my-students",
   icon: Users,
 },
-        { label: "My Students", href: "/admin/students", icon: Users },
+        
         {
           label: "Attendance",
           href: "/admin/attendance",
