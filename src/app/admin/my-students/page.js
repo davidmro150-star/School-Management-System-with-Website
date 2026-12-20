@@ -11,7 +11,6 @@ import {
   Loader2,
   GraduationCap,
   Phone,
-  Mail,
   BookOpen,
   AlertCircle,
   User,
@@ -25,6 +24,13 @@ const YEARS = Array.from(
   { length: 6 },
   (_, index) => String(CURRENT_YEAR - index)
 );
+
+const ALLOWED_ROLES = [
+  "superAdmin",
+  "principal",
+  "teacher",
+  "accountant",
+];
 
 function getStatusStyle(status) {
   const styles = {
@@ -49,10 +55,14 @@ function StatCard({ icon: Icon, label, value, description }) {
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm font-medium text-gray-500">{label}</p>
+
           <p className="mt-2 text-2xl font-bold text-gray-900">
             {value}
           </p>
-          <p className="mt-1 text-xs text-gray-500">{description}</p>
+
+          <p className="mt-1 text-xs text-gray-500">
+            {description}
+          </p>
         </div>
 
         <div className="rounded-xl bg-indigo-50 p-3 text-indigo-600">
@@ -67,9 +77,12 @@ export default function MyStudentsPage() {
   const { data: session, isPending: sessionPending } = useSession();
 
   const role = session?.user?.role;
+
+  const canViewMyStudents = ALLOWED_ROLES.includes(role);
   const isTeacher = role === "teacher";
 
   const [students, setStudents] = useState([]);
+
   const [pagination, setPagination] = useState({
     page: 1,
     limit: PAGE_SIZE,
@@ -80,6 +93,7 @@ export default function MyStudentsPage() {
   const [academicYear, setAcademicYear] = useState(
     String(CURRENT_YEAR)
   );
+
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -99,9 +113,22 @@ export default function MyStudentsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Load only the logged-in teacher's assigned students.
+  // Load students according to the logged-in user's role.
   useEffect(() => {
-    if (sessionPending || !session || !isTeacher || !academicYear) {
+    if (
+      sessionPending ||
+      !session ||
+      !canViewMyStudents ||
+      !academicYear
+    ) {
+      setStudents([]);
+      setPagination({
+        page: 1,
+        limit: PAGE_SIZE,
+        total: 0,
+        totalPages: 1,
+      });
+      setLoading(false);
       return;
     }
 
@@ -138,12 +165,14 @@ export default function MyStudentsPage() {
 
         if (!response.ok || !result.success) {
           throw new Error(
-            result.message || "Unable to load your students."
+            result.message || "Unable to load students."
           );
         }
 
         if (!cancelled) {
-          setStudents(Array.isArray(result.data) ? result.data : []);
+          setStudents(
+            Array.isArray(result.data) ? result.data : []
+          );
 
           setPagination(
             result.pagination || {
@@ -158,7 +187,8 @@ export default function MyStudentsPage() {
         if (!cancelled) {
           setStudents([]);
           setError(
-            err.message || "Something went wrong while loading students."
+            err.message ||
+              "Something went wrong while loading students."
           );
         }
       } finally {
@@ -176,7 +206,7 @@ export default function MyStudentsPage() {
   }, [
     sessionPending,
     session,
-    isTeacher,
+    canViewMyStudents,
     academicYear,
     debouncedSearch,
     status,
@@ -201,7 +231,10 @@ export default function MyStudentsPage() {
   if (sessionPending) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="animate-spin text-indigo-600" size={30} />
+        <Loader2
+          className="animate-spin text-indigo-600"
+          size={30}
+        />
       </div>
     );
   }
@@ -209,20 +242,39 @@ export default function MyStudentsPage() {
   if (!session) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-800">
-        Please log in to access your students.
+        Please log in to access the student directory.
       </div>
     );
   }
 
-  if (!isTeacher) {
+  if (!canViewMyStudents) {
     return (
       <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-700">
-        This page is available to teacher accounts only.
+        You do not have permission to access the student directory.
       </div>
     );
   }
 
-  const totalPages = Math.max(1, pagination.totalPages || 1);
+  const totalPages = Math.max(
+    1,
+    pagination.totalPages || 1
+  );
+
+  const workspaceLabel = isTeacher
+    ? "Teacher Workspace"
+    : "School Workspace";
+
+  const directoryDescription = isTeacher
+    ? "View students enrolled in your assigned classes and sections."
+    : "View students enrolled across the school.";
+
+  const studentCountLabel = isTeacher
+    ? "Assigned Students"
+    : "Total Students";
+
+  const emptyDescription = isTeacher
+    ? "No students match your current academic year and filters. Check your teaching assignments or try another search."
+    : "No students match your current academic year and filters. Try another search or academic year.";
 
   return (
     <div className="space-y-6 pb-10">
@@ -231,7 +283,7 @@ export default function MyStudentsPage() {
         <div>
           <div className="flex items-center gap-2 text-sm text-gray-500">
             <GraduationCap size={17} />
-            Teacher Workspace
+            {workspaceLabel}
           </div>
 
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-gray-900">
@@ -239,7 +291,7 @@ export default function MyStudentsPage() {
           </h1>
 
           <p className="mt-1 text-sm text-gray-500">
-            View students enrolled in your assigned classes and sections.
+            {directoryDescription}
           </p>
         </div>
 
@@ -261,7 +313,7 @@ export default function MyStudentsPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <StatCard
           icon={Users}
-          label="Assigned Students"
+          label={studentCountLabel}
           value={pagination.total ?? 0}
           description={`Academic year ${academicYear}`}
         />
@@ -274,15 +326,16 @@ export default function MyStudentsPage() {
         />
       </div>
 
-      {/* Directory */}
+      {/* Student directory */}
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
         <div className="border-b border-gray-200 p-5">
           <div>
             <h2 className="text-lg font-bold text-gray-900">
               Student Directory
             </h2>
+
             <p className="mt-1 text-sm text-gray-500">
-              Students from your active teaching assignments.
+              {directoryDescription}
             </p>
           </div>
 
@@ -297,7 +350,9 @@ export default function MyStudentsPage() {
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) =>
+                  setSearch(event.target.value)
+                }
                 placeholder="Search name or admission no."
                 className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-3 text-sm text-gray-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
               />
@@ -336,9 +391,16 @@ export default function MyStudentsPage() {
         {/* Error */}
         {error && (
           <div className="m-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <AlertCircle size={19} className="mt-0.5 shrink-0" />
+            <AlertCircle
+              size={19}
+              className="mt-0.5 shrink-0"
+            />
+
             <div>
-              <p className="font-semibold">Unable to load students</p>
+              <p className="font-semibold">
+                Unable to load students
+              </p>
+
               <p className="mt-1">{error}</p>
             </div>
           </div>
@@ -347,8 +409,11 @@ export default function MyStudentsPage() {
         {/* Loading */}
         {loading && (
           <div className="flex items-center justify-center gap-3 py-16 text-sm text-gray-500">
-            <Loader2 className="animate-spin text-indigo-600" size={22} />
-            Loading your students...
+            <Loader2
+              className="animate-spin text-indigo-600"
+              size={22}
+            />
+            Loading students...
           </div>
         )}
 
@@ -366,8 +431,7 @@ export default function MyStudentsPage() {
                 </h3>
 
                 <p className="mt-1 max-w-sm text-sm text-gray-500">
-                  No students match your current academic year and filters.
-                  Check your teaching assignments or try another search.
+                  {emptyDescription}
                 </p>
               </div>
             ) : (
@@ -375,15 +439,33 @@ export default function MyStudentsPage() {
                 <table className="w-full min-w-[950px] text-left text-sm">
                   <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
                     <tr>
-                      <th className="px-5 py-4 font-semibold">Student</th>
+                      <th className="px-5 py-4 font-semibold">
+                        Student
+                      </th>
+
                       <th className="px-5 py-4 font-semibold">
                         Admission No.
                       </th>
-                      <th className="px-5 py-4 font-semibold">Class</th>
-                      <th className="px-5 py-4 font-semibold">Section</th>
-                      <th className="px-5 py-4 font-semibold">Roll</th>
-                      <th className="px-5 py-4 font-semibold">Contact</th>
-                      <th className="px-5 py-4 font-semibold">Status</th>
+
+                      <th className="px-5 py-4 font-semibold">
+                        Class
+                      </th>
+
+                      <th className="px-5 py-4 font-semibold">
+                        Section
+                      </th>
+
+                      <th className="px-5 py-4 font-semibold">
+                        Roll
+                      </th>
+
+                      <th className="px-5 py-4 font-semibold">
+                        Contact
+                      </th>
+
+                      <th className="px-5 py-4 font-semibold">
+                        Status
+                      </th>
                     </tr>
                   </thead>
 
@@ -401,8 +483,10 @@ export default function MyStudentsPage() {
 
                             <div>
                               <p className="font-semibold text-gray-900">
-                                {formatName(student) || "Unnamed Student"}
+                                {formatName(student) ||
+                                  "Unnamed Student"}
                               </p>
+
                               <p className="mt-0.5 text-xs text-gray-500">
                                 {student.email || "No email"}
                               </p>
@@ -436,7 +520,9 @@ export default function MyStudentsPage() {
                               {student.phone}
                             </a>
                           ) : (
-                            <span className="text-gray-400">—</span>
+                            <span className="text-gray-400">
+                              —
+                            </span>
                           )}
                         </td>
 
@@ -468,7 +554,11 @@ export default function MyStudentsPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                    onClick={() =>
+                      setPage((current) =>
+                        Math.max(1, current - 1)
+                      )
+                    }
                     disabled={page <= 1 || loading}
                     className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
@@ -496,12 +586,20 @@ export default function MyStudentsPage() {
         )}
       </div>
 
+      {/* Access information */}
       <div className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
-        <GraduationCap size={18} className="mt-0.5 shrink-0" />
+        <GraduationCap
+          size={18}
+          className="mt-0.5 shrink-0"
+        />
+
         <p>
-          This directory displays students from your assigned sections.
-          Student profile editing and sensitive family information are not
-          available from this page.
+          {isTeacher
+            ? "This directory displays students from your assigned classes and sections."
+            : "This directory displays students across the school for administrative and accounting purposes."}
+          {" "}
+          Student profile editing and sensitive family information are
+          not available from this page.
         </p>
       </div>
     </div>

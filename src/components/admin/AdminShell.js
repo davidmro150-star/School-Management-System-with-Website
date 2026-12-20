@@ -5,6 +5,7 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
+
 import {
   Activity,
   BookOpen,
@@ -56,13 +57,25 @@ const navigationByRole = {
     {
       title: "PEOPLE MANAGEMENT",
       items: [
-        { label: "Students", href: "/admin/students", icon: Users },
+        {
+          label: "Students",
+          href: "/admin/students",
+          icon: Users,
+        },
+        {
+          label: "My Students",
+          href: "/admin/my-students",
+          icon: Users,
+        },
         {
           label: "Student Enrollment",
           href: "/admin/enrollments",
           icon: UserPlus,
         },
-        { label: "Admissions", icon: UserPlus },
+        {
+          label: "Admissions",
+          icon: UserPlus,
+        },
         {
           label: "Teachers & Staff",
           href: "/admin/teachers",
@@ -113,7 +126,10 @@ const navigationByRole = {
           href: "/admin/examinations",
           icon: FileText,
         },
-        { label: "Results & Grades", icon: Receipt },
+        {
+          label: "Results & Grades",
+          icon: Receipt,
+        },
         {
           label: "Class Routine",
           href: "/admin/class-routine",
@@ -124,22 +140,45 @@ const navigationByRole = {
     {
       title: "FINANCE",
       items: [
-        { label: "Fees & Payments", icon: Wallet },
-        { label: "Accounting", icon: CreditCard },
-        { label: "Financial Reports", icon: Activity },
+        {
+          label: "Fees & Payments",
+          icon: Wallet,
+        },
+        {
+          label: "Accounting",
+          icon: CreditCard,
+        },
+        {
+          label: "Financial Reports",
+          icon: Activity,
+        },
       ],
     },
     {
       title: "SCHOOL SERVICES",
       items: [
-        { label: "Library", icon: Library },
-        { label: "Transport", icon: Bus },
-        { label: "Communication", icon: MessageSquare },
+        {
+          label: "Library",
+          icon: Library,
+        },
+        {
+          label: "Transport",
+          icon: Bus,
+        },
+        {
+          label: "Communication",
+          icon: MessageSquare,
+        },
       ],
     },
     {
       title: "WEBSITE MANAGEMENT",
-      items: [{ label: "Website CMS", icon: Settings }],
+      items: [
+        {
+          label: "Website CMS",
+          icon: Settings,
+        },
+      ],
     },
   ],
 
@@ -157,13 +196,25 @@ const navigationByRole = {
     {
       title: "PEOPLE MANAGEMENT",
       items: [
-        { label: "Students", href: "/admin/students", icon: Users },
+        {
+          label: "Students",
+          href: "/admin/students",
+          icon: Users,
+        },
+        {
+          label: "My Students",
+          href: "/admin/my-students",
+          icon: Users,
+        },
         {
           label: "Student Enrollment",
           href: "/admin/enrollments",
           icon: UserPlus,
         },
-        { label: "Admissions", icon: UserPlus },
+        {
+          label: "Admissions",
+          icon: UserPlus,
+        },
         {
           label: "Teachers & Staff",
           href: "/admin/teachers",
@@ -209,7 +260,10 @@ const navigationByRole = {
           href: "/admin/examinations",
           icon: FileText,
         },
-        { label: "Results & Grades", icon: Receipt },
+        {
+          label: "Results & Grades",
+          icon: Receipt,
+        },
         {
           label: "Class Routine",
           href: "/admin/class-routine",
@@ -220,13 +274,24 @@ const navigationByRole = {
     {
       title: "REPORTS & SERVICES",
       items: [
-        { label: "Financial Reports", icon: Activity },
-        { label: "Communication", icon: MessageSquare },
+        {
+          label: "Financial Reports",
+          icon: Activity,
+        },
+        {
+          label: "Communication",
+          icon: MessageSquare,
+        },
       ],
     },
     {
       title: "WEBSITE MANAGEMENT",
-      items: [{ label: "Website CMS", icon: Settings }],
+      items: [
+        {
+          label: "Website CMS",
+          icon: Settings,
+        },
+      ],
     },
   ],
 
@@ -244,36 +309,48 @@ const navigationByRole = {
     {
       title: "MY TEACHING",
       items: [
-      {
-  label: "My Classes",
-  href: "/admin/my-classes",
-  icon: School,
+        {
+          label: "My Classes",
+          href: "/admin/my-classes",
+          icon: School,
         },
-
-          {
-  label: "My Students",
-  href: "/admin/my-students",
-  icon: Users,
-},
-        
+        {
+          label: "My Students",
+          href: "/admin/my-students",
+          icon: Users,
+        },
         {
           label: "Attendance",
           href: "/admin/attendance",
           icon: ClipboardCheck,
         },
-        { label: "Class Timetable", icon: CalendarDays },
+        {
+          label: "Class Timetable",
+          icon: CalendarDays,
+        },
       ],
     },
     {
       title: "ASSESSMENTS",
       items: [
-        { label: "Examinations", icon: FileText },
-        { label: "Results & Grades", icon: Receipt },
+        {
+          label: "Examinations",
+          icon: FileText,
+        },
+        {
+          label: "Results & Grades",
+          icon: Receipt,
+        },
       ],
     },
     {
       title: "COMMUNICATION",
-      items: [{ label: "Communication", icon: MessageSquare }],
+      items: [
+        {
+          label: "Communication",
+          icon: MessageSquare,
+        },
+      ],
     },
   ],
 
@@ -291,16 +368,36 @@ const navigationByRole = {
     {
       title: "MY ACADEMICS",
       items: [
-        { label: "My Profile", icon: Users },
-        { label: "My Attendance", icon: ClipboardCheck },
-        { label: "My Timetable", icon: CalendarDays },
-        { label: "Examinations", icon: FileText },
-        { label: "My Results", icon: Receipt },
+        {
+          label: "My Profile",
+          icon: Users,
+        },
+        {
+          label: "My Attendance",
+          icon: ClipboardCheck,
+        },
+        {
+          label: "My Timetable",
+          icon: CalendarDays,
+        },
+        {
+          label: "Examinations",
+          icon: FileText,
+        },
+        {
+          label: "My Results",
+          icon: Receipt,
+        },
       ],
     },
     {
       title: "SCHOOL UPDATES",
-      items: [{ label: "Notices & Events", icon: MessageSquare }],
+      items: [
+        {
+          label: "Notices & Events",
+          icon: MessageSquare,
+        },
+      ],
     },
   ],
 
@@ -318,16 +415,37 @@ const navigationByRole = {
     {
       title: "STUDENT RECORDS",
       items: [
-        { label: "Students", href: "/admin/students", icon: Users },
+        {
+          label: "Students",
+          href: "/admin/students",
+          icon: Users,
+        },
+        {
+          label: "My Students",
+          href: "/admin/my-students",
+          icon: Users,
+        },
       ],
     },
     {
       title: "ACCOUNTS & FINANCE",
       items: [
-        { label: "Fees & Payments", icon: Wallet },
-        { label: "Accounting", icon: CreditCard },
-        { label: "Expenses", icon: Receipt },
-        { label: "Financial Reports", icon: Activity },
+        {
+          label: "Fees & Payments",
+          icon: Wallet,
+        },
+        {
+          label: "Accounting",
+          icon: CreditCard,
+        },
+        {
+          label: "Expenses",
+          icon: Receipt,
+        },
+        {
+          label: "Financial Reports",
+          icon: Activity,
+        },
       ],
     },
   ],
@@ -345,7 +463,83 @@ function getInitials(name = "EduManage User") {
   );
 }
 
-function Sidebar({ navigation, user, pathname, closeSidebar }) {
+function getPageTitle(pathname) {
+  if (pathname === "/admin/dashboard") {
+    return "Dashboard";
+  }
+
+  if (pathname === "/admin/my-students") {
+    return "My Students";
+  }
+
+  if (pathname === "/admin/my-classes") {
+    return "My Classes";
+  }
+
+  if (pathname === "/admin/students") {
+    return "Students";
+  }
+
+  if (pathname.startsWith("/admin/students/")) {
+    return "Student Details";
+  }
+
+  if (pathname === "/admin/enrollments") {
+    return "Student Enrollment";
+  }
+
+  if (pathname.startsWith("/admin/enrollments/")) {
+    return "Enrollment Details";
+  }
+
+  if (pathname === "/admin/attendance") {
+    return "Attendance";
+  }
+
+  if (pathname === "/admin/subjects" ||
+      pathname.startsWith("/admin/subjects/")) {
+    return "Subject Management";
+  }
+
+  if (pathname.startsWith("/admin/examinations")) {
+    return "Examinations";
+  }
+
+  if (pathname.startsWith("/admin/class-periods")) {
+    return "Period Management";
+  }
+
+  if (pathname.startsWith("/admin/class-routine")) {
+    return "Class Routine";
+  }
+
+  if (
+    pathname.startsWith("/admin/teacher-subject-assignments")
+  ) {
+    return "Teacher Subject Assignments";
+  }
+
+  if (pathname.startsWith("/admin/teacher-assignments")) {
+    return "Teacher Class Assignments";
+  }
+
+  if (pathname.startsWith("/admin/teachers")) {
+    return "Teacher Management";
+  }
+
+  if (pathname.startsWith("/admin/users")) {
+    return "User Management";
+  }
+
+  return "School Workspace";
+}
+
+function Sidebar({
+  navigation,
+  user,
+  pathname,
+  closeSidebar,
+}) {
   const userName =
     user?.name?.trim() || user?.email || "EduManage User";
 
@@ -361,6 +555,7 @@ function Sidebar({ navigation, user, pathname, closeSidebar }) {
       />
 
       <aside className="fixed inset-y-0 left-0 z-50 flex w-[min(280px,85vw)] flex-col border-r border-white/10 bg-[#111b31] text-white shadow-2xl lg:w-[272px] lg:shadow-none">
+        {/* Logo */}
         <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-white/10 px-5 sm:px-6">
           <Link
             href="/admin/dashboard"
@@ -372,7 +567,10 @@ function Sidebar({ navigation, user, pathname, closeSidebar }) {
             </div>
 
             <div className="min-w-0">
-              <h1 className="text-base font-bold">EduManage</h1>
+              <h1 className="text-base font-bold">
+                EduManage
+              </h1>
+
               <p className="mt-0.5 text-[9px] tracking-[2px] text-slate-400">
                 SCHOOL ERP
               </p>
@@ -389,6 +587,7 @@ function Sidebar({ navigation, user, pathname, closeSidebar }) {
           </button>
         </div>
 
+        {/* Navigation */}
         <nav className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 py-5 sm:px-4">
           {navigation.map((group) => (
             <div key={group.title}>
@@ -419,7 +618,9 @@ function Sidebar({ navigation, user, pathname, closeSidebar }) {
                         key={item.label}
                         href={item.href}
                         onClick={closeSidebar}
-                        aria-current={active ? "page" : undefined}
+                        aria-current={
+                          active ? "page" : undefined
+                        }
                         className={className}
                       >
                         <Icon
@@ -472,10 +673,15 @@ function Sidebar({ navigation, user, pathname, closeSidebar }) {
           ))}
         </nav>
 
+        {/* User information */}
         <div className="shrink-0 border-t border-white/10 p-3 sm:p-4">
           <div className="mb-3 rounded-xl border border-white/10 bg-white/[0.04] p-3">
             <div className="flex items-center gap-2">
-              <ShieldCheck size={16} className="text-blue-300" />
+              <ShieldCheck
+                size={16}
+                className="text-blue-300"
+              />
+
               <span className="text-[11px] font-semibold text-slate-200">
                 School Workspace
               </span>
@@ -513,7 +719,9 @@ function Sidebar({ navigation, user, pathname, closeSidebar }) {
 
 export default function AdminShell({ children }) {
   const pathname = usePathname();
+
   const { data: session, isPending } = useSession();
+
   const [mobileOpen, setMobileOpen] = useState(false);
 
   if (isPending) {
@@ -531,47 +739,11 @@ export default function AdminShell({ children }) {
   const navigation =
     navigationByRole[user?.role] || navigationByRole.student;
 
-  const pageTitle =
-    pathname === "/admin/dashboard"
-      ? "Dashboard"
-      : pathname === "/admin/students"
-        ? "Students"
-        : pathname.startsWith("/admin/students/")
-          ? "Student Details"
-          : pathname === "/admin/enrollments"
-            ? "Student Enrollment"
-            : pathname.startsWith("/admin/enrollments/")
-              ? "Enrollment Details"
-              : pathname === "/admin/attendance"
-  ? "Attendance"
-  : pathname === "/admin/my-classes"
-    ? "My Classes"
-    : pathname === "/admin/subjects"
-                  ? "Subject Management"
-                  : pathname.startsWith("/admin/subjects/")
-                    ? "Subject Management"
-                    : pathname.startsWith("/admin/examinations")
-                      ? "Examinations"
-                      : pathname.startsWith("/admin/class-periods")
-                        ? "Period Management"
-                        : pathname.startsWith("/admin/class-routine")
-                          ? "Class Routine"
-                          : pathname.startsWith(
-                              "/admin/teacher-subject-assignments"
-                            )
-                            ? "Teacher Subject Assignments"
-                            : pathname.startsWith(
-                                "/admin/teacher-assignments"
-                              )
-                              ? "Teacher Class Assignments"
-                              : pathname.startsWith("/admin/teachers")
-                                ? "Teacher Management"
-                                : pathname.startsWith("/admin/users")
-                                  ? "User Management"
-                                  : "School Workspace";
+  const pageTitle = getPageTitle(pathname);
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] text-slate-800">
+      {/* Mobile sidebar */}
       {mobileOpen && (
         <Sidebar
           navigation={navigation}
@@ -581,6 +753,7 @@ export default function AdminShell({ children }) {
         />
       )}
 
+      {/* Desktop sidebar */}
       <div className="hidden lg:block">
         <Sidebar
           navigation={navigation}
@@ -590,6 +763,7 @@ export default function AdminShell({ children }) {
         />
       </div>
 
+      {/* Main content */}
       <div className="min-h-screen min-w-0 lg:pl-[272px]">
         <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-xl sm:px-5 lg:px-7">
           <div className="flex min-w-0 items-center gap-3">
